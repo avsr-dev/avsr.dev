@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>avsr.dev — writing</title>
+    <link>https://avsr.dev/</link>
+    <atom:link href="https://avsr.dev/feed.xml" rel="self" type="application/rss+xml"/>
+    <description>Malware analysis notes by Adrien Vasseur (avsr): loaders, hashed imports, StealC, BYOVD and YARA rules.</description>
+    <language>en</language>
+    <lastBuildDate>Thu, 19 Mar 2026 09:30:00 +0100</lastBuildDate>
+    <generator>hand-written</generator>
+    <managingEditor>adrien.avsr.dev@gmail.com (Adrien Vasseur)</managingEditor>
+    <webMaster>adrien.avsr.dev@gmail.com (Adrien Vasseur)</webMaster>
+
+    <item>
+      <title>From a squeaky driver to a terminated process: tracing a BYOVD attempt</title>
+      <link>https://avsr.dev/writing/from-a-squeaky-driver-to-a-terminated-process.html</link>
+      <guid isPermaLink="true">https://avsr.dev/writing/from-a-squeaky-driver-to-a-terminated-process.html</guid>
+      <pubDate>Thu, 19 Mar 2026 09:30:00 +0100</pubDate>
+      <dc:creator>Adrien Vasseur</dc:creator>
+      <category>byovd</category>
+      <category>windows</category>
+      <category>incident-response</category>
+      <description>A signed driver from 2012, dropped by a loader with no other purpose than killing an endpoint agent. How a loader used an old signed driver to strip a process's protection, and how to trace it from the service key to the IOCTL that did the killing.</description>
+    </item>
+
+    <item>
+      <title>StealC v3 notes: statically unpacking the DLL side</title>
+      <link>https://avsr.dev/writing/stealc-v3-static-unpacking-the-dll-side.html</link>
+      <guid isPermaLink="true">https://avsr.dev/writing/stealc-v3-static-unpacking-the-dll-side.html</guid>
+      <pubDate>Wed, 18 Feb 2026 09:30:00 +0100</pubDate>
+      <dc:creator>Adrien Vasseur</dc:creator>
+      <category>stealc</category>
+      <category>unpacking</category>
+      <category>malware-analysis</category>
+      <description>One export, one high-entropy blob, one RC4 routine. Carving the stage-2 module out of a StealC v3 DLL without opening a debugger, and reading its config, C2 protocol and browser grabbers.</description>
+    </item>
+
+    <item>
+      <title>YARA is a scalpel: 12 high-signal rules from a Pikabot sample</title>
+      <link>https://avsr.dev/writing/yara-is-a-scalpel.html</link>
+      <guid isPermaLink="true">https://avsr.dev/writing/yara-is-a-scalpel.html</guid>
+      <pubDate>Thu, 22 Jan 2026 09:30:00 +0100</pubDate>
+      <dc:creator>Adrien Vasseur</dc:creator>
+      <category>yara</category>
+      <category>pikabot</category>
+      <category>detection</category>
+      <description>Anyone can turn IOCs into a rule. The craft is choosing anchors that survive the next rebuild and stay quiet on clean files — twelve rules built from a Pikabot loader sample, each with its evidence and what it will miss.</description>
+    </item>
+
+    <item>
+      <title>Dumping a ROR13 import table without running the loader</title>
+      <link>https://avsr.dev/writing/dumping-a-ror13-import-table-without-running-the-loader.html</link>
+      <guid isPermaLink="true">https://avsr.dev/writing/dumping-a-ror13-import-table-without-running-the-loader.html</guid>
+      <pubDate>Wed, 12 Nov 2025 09:30:00 +0100</pubDate>
+      <dc:creator>Adrien Vasseur</dc:creator>
+      <category>loaders</category>
+      <category>ror13</category>
+      <category>ida</category>
+      <description>A 47 KB second-stage loader resolved every API through a ROR13 table and imported exactly one function. How to read the table straight out of the binary and name every entry.</description>
+    </item>
+  </channel>
+</rss>

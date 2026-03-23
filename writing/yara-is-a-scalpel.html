@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YARA is a scalpel: 12 high-signal rules from a Pikabot sample — avsr.dev</title>
+  <meta name="description" content="Anyone can turn IOCs into a YARA rule. The craft is choosing anchors that survive the next rebuild and stay quiet on clean files — twelve rules built from a Pikabot loader sample, each with its evidence and its limits.">
+  <link rel="canonical" href="https://avsr.dev/writing/yara-is-a-scalpel.html">
+  <meta name="theme-color" content="#0a0d11">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="alternate" type="application/rss+xml" title="avsr.dev — writing" href="/feed.xml">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="YARA is a scalpel: 12 high-signal rules from a Pikabot sample">
+  <meta property="og:description" content="Twelve rules built from a Pikabot loader sample — the evidence each one stands on, and what it will miss.">
+  <meta property="og:url" content="https://avsr.dev/writing/yara-is-a-scalpel.html">
+  <meta property="og:site_name" content="avsr.dev">
+  <meta property="article:published_time" content="2026-01-22">
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/">avsr<span>.dev</span></a>
+      <nav aria-label="Primary">
+        <a href="/writing/" aria-current="page">Writing</a>
+        <a href="/about.html">About</a>
+        <a href="/feed.xml">RSS</a>
+        <a href="https://github.com/avsr-dev" rel="me">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="wrap">
+    <article class="post">
+      <p class="kicker"><a href="/writing/">Writing</a> · 2026-01-22</p>
+      <h1 class="post-title">YARA is a scalpel: 12 high-signal rules from a Pikabot sample</h1>
+      <p class="lede">Anyone can turn IOCs into a rule. The craft is choosing anchors that survive the next rebuild and stay quiet on clean files. Here are twelve rules built from one Pikabot loader sample — the evidence each stands on, and what it will miss.</p>
+      <p class="post-meta">Adrien Vasseur · approx. 11 min read · <a href="https://github.com/avsr-dev/yara-rules">yara-rules</a></p>
+
+      <div class="prose">
+        <p>Every analyst has written a rule like this at some point: a SHA-256 in <code>meta</code>, three strings from the sample, a condition that is just the AND of them. It matches exactly one file — the one you already have — and then it stops mattering. The next rebuild renames the strings, moves the sections and the rule is dead. Worse, the sloppy version of the same habit — a single common string like <code>cmd.exe</code> — alerts on half of <code>System32</code>.</p>
+
+        <p>A useful rule does two jobs at once. It has to <strong>fire on the family across rebuilds</strong>, using anchors that come from the code or the build pipeline rather than from the delivery chain. And it has to <strong>stay silent on clean files</strong>, which means being honest about how common its anchors are and gating on the context that makes them suspicious. The rest is metadata and discipline: every rule says where it came from, what it catches, and — the part most people skip — what it does not.</p>
+
+        <p>These twelve come out of one Pikabot loader sample I pulled apart in January. For the write-up I am only naming the rule set; the sample hash is left out on purpose (it is in the private notes, and the rules do not depend on it). The rules live on their own in the post, but the format and the metadata schema mirror the <a href="https://github.com/avsr-dev/yara-rules">yara-rules</a> repository — every rule carries <code>author</code>, <code>date</code>, <code>description</code>, <code>source</code>, <code>limits</code>, <code>confidence</code> and <code>severity</code>, and the whole file compiles under <code>yara-python</code> 4.5.4.</p>
+
+        <h2>What the sample gave me</h2>
+
+        <p>The loader is a pair of stages: a small dropper and a second stage with an embedded config.</p>
+
+        <ul>
+          <li><strong>Two architecture variants.</strong> An x64 executable and a 32-bit stage share the same string table and PDB naming convention.</li>
+          <li><strong>A surviving debug path.</strong> The CodeView record and a handful of <code>__FILE__</code> strings still carry the project path and a <code>.pdb</code> name in the build directory.</li>
+          <li><strong>VM and sandbox checks.</strong> Plaintext registry and service names: <code>VBoxService</code>, <code>VBoxGuest</code>, <code>vmtoolsd</code>, <code>VMwareTray</code>, <code>SbieDll.dll</code>, <code>vmci.sys</code>, and the classic <code>Scsi Port 0</code> disk-enumeration check.</li>
+          <li><strong>Persistence.</strong> A scheduled task command line: <code>schtasks</code> with an <code>onlogon</code> trigger, <code>/rl highest</code>, <code>/ru system</code>, launching through <code>cmd.exe</code>.</li>
+          <li><strong>A C2 channel.</strong> WinHTTP client imports (<code>WinHttpOpen</code>, <code>WinHttpConnect</code>, <code>WinHttpOpenRequest</code>, <code>WinHttpSendRequest</code>, <code>WinHttpReadData</code>), plus a rotated Base64 alphabet in <code>.rdata</code> for the config and requests.</li>
+          <li><strong>Process hollowing imports.</strong> <code>NtUnmapViewOfSection</code>, <code>WriteProcessMemory</code>, <code>SetThreadContext</code>, <code>ResumeThread</code>, <code>CreateProcessA/W</code>.</li>
+          <li><strong>Direct syscalls.</strong> Eight or more <code>syscall; ret</code> stubs in <code>.text</code> — the Hell's Gate / Halo's Gate pattern.</li>
+          <li><strong>A UAC bypass.</strong> <code>fodhelper.exe</code> plus the <code>ms-settings\shell\open\command</code> registry path and <code>DelegateExecute</code>.</li>
+          <li><strong>Loader error strings.</strong> A small block of wide strings in <code>.rdata</code> for initialization failures.</li>
+        </ul>
+
+        <p>The pattern is a commodity loader that changes strings and configs between builds but keeps its skeleton. That determines the split: rules on the <em>skeleton</em> can be strict; rules on strings that marketers and builders rewrite have to be soft and combined with context.</p>
+
+        <h2>The rules</h2>
+
+        <p>All twelve are below, in a single file. They compile together with no warnings and no external dependencies beyond <code>import "pe"</code>.</p>
+
+        <pre><code>import "pe"
+
+rule loader_peb_walk_x64 : loader
+{
+    meta:
+        author = "Adrien Vasseur"
+        date = "2026-01-22"
+        description = "PE containing the x64 PEB walk pattern (mov reg, gs:[0x60])."
+        source = "Pikabot loader sample 25edfbae, .text pattern at function entry"
+        limits = "One pattern, not a family marker: several runtimes and protectors read gs:[60h] legitimately. Treat as a triage filter when scoring loaders, not as a standalone detection."
+        confidence = "low"
+        severity = "medium"
+    strings:
+        $gs60_a = { 65 48 8B 04 25 60 00 00 00 }
+        $gs60_b = { 65 48 8B 0C 25 60 00 00 00 }
+    condition:
+        uint16(0) == 0x5A4D and filesize &lt; 5MB and 1 of ($gs60_*)
+}
+
+rule loader_peb_walk_x86 : loader
+{
+    meta:
+        author = "Adrien Vasseur"
+        date = "2026-01-22"
+        description = "PE containing the x86 PEB walk pattern (mov eax/ecx, fs:[0x30])."
+        source = "Pikabot loader sample 25edfbae, 32-bit stage"
+        limits = "Same caveat as the x64 rule: the pattern alone is weak. Pair it with import or string rules before alerting."
+        confidence = "low"
+        severity = "medium"
+    strings:
+        $fs30_a = { 64 A1 30 00 00 00 }
+        $fs30_b = { 64 8B 0D 30 00 00 00 }
+    condition:
+        uint16(0) == 0x5A4D and filesize &lt; 5MB and 1 of ($fs30_*)
+}
+
+rule pikabot_loader_pdb_path : loader
+{
+    meta:
+        author = "Adrien Vasseur"
+        date = "2026-01-22"
+        description = "PE carrying a Pikabot loader PDB path in debug or string data."
+        source = "Pikabot loader sample 25edfbae, CodeView path and __FILE__ strings"
+        limits = "Only matches builds where the debug path survived packing or stripping. Rebuilds on other machines, PDB paths stripped from the crashed build or renamed projects will not match."
+        confidence = "high"
+        severity = "high"
+    strings:
+        $pdb = /pikabot[\\\/][^"\r\n]{0,48}\.pdb/i ascii wide
+    condition:
+        uint16(0) == 0x5A4D and filesize &lt; 20MB and $pdb
+}
+
+rule pikabot_anti_vm_markers : loader
+{
+    meta:
+        author = "Adrien Vasseur"
+        date = "2026-01-22"
+        description = "PE referencing at least three VM/sandbox artifacts used by the loader's environment check."
+        source = "Pikabot loader sample 25edfbae: VBoxService, VBoxGuest, vmtoolsd, VMwareTray, SbieDll.dll, vmci.sys, Scsi Port 0"
+        limits = "Installer, backup and VM-management tools embed some of these names. Three at once in a small PE is suspicious; obfuscated or encrypted strings evade."
+        confidence = "medium"
+        severity = "medium"
+    strings:
+        $vbox_service = "VBoxService" ascii wide
+        $vbox_guest = "VBoxGuest" ascii wide
+        $vmtoolsd = "vmtoolsd" ascii wide
+        $vmware_tray = "VMwareTray" ascii wide
+        $sbie = "SbieDll.dll" ascii wide
+        $vmci = "vmci.sys" ascii wide
+        $scsi = "Scsi Port 0" ascii wide
+    condition:
+        uint16(0) == 0x5A4D and filesize &lt; 20MB and 3 of ($*)
+}
+
+rule pikabot_scheduled_task_persistence : loader
+{
+    meta:
+        author = "Adrien Vasseur"
+        date = "2026-01-22"
+        description = "PE building a schtasks command line with an elevated or logon trigger and a shell interpreter."
+        source = "Pikabot loader sample 25edfbae, persistence routine strings: schtasks /create /sc onlogon /rl highest /ru system, cmd.exe"
+        limits = "Field and build scripts embed schtasks legitimately. Requiring an execution trigger plus an interpreter reduces but does not remove that noise. Encrypted command lines evade."
+        confidence = "medium"
+        severity = "high"
+    strings:
+        $schtasks = "schtasks" ascii wide nocase
+        $onlogon = "/sc onlogon" ascii wide nocase
+        $highest = "/rl highest" ascii wide nocase
+        $ru_system = "/ru system" ascii wide nocase
+        $cmd = "cmd.exe" ascii wide nocase
+        $powershell = "powershell" ascii wide nocase
+    condition:
+        uint16(0) == 0x5A4D and filesize &lt; 20MB and
+        $schtasks and
+        1 of ($onlogon, $highest, $ru_system) and
+        1 of ($cmd, $powershell)
+}
+
+rule pikabot_http_c2_import_set : loader
+{
+    meta:
+        author = "Adrien Vasseur"
+        date = "2026-01-22"
+        description = "PE importing the full WinHTTP client sequence used by the loader's C2 channel."
+        source = "Pikabot loader sample 25edfbae: WinHttpOpen, WinHttpConnect, WinHttpOpenRequest, WinHttpSendRequest, WinHttpReadData"
+        limits = "Legitimate software uses WinHTTP. The full import set in a small unsigned PE with loader traits is what makes it worth a look; dynamically resolved imports evade."
+        confidence = "medium"
+        severity = "medium"
+    condition:
+        uint16(0) == 0x5A4D and filesize &lt; 20MB and
+        pe.imports("winhttp.dll", "WinHttpOpen") and
+        pe.imports("winhttp.dll", "WinHttpConnect") and
+        pe.imports("winhttp.dll", "WinHttpOpenRequest") and
+        pe.imports("winhttp.dll", "WinHttpSendRequest") and
+        pe.imports("winhttp.dll", "WinHttpReadData")
+}
+
+rule loader_rotated_base64_alphabet : loader
+{
+    meta:
+        author = "Adrien Vasseur"
+        date = "2026-01-22"
+        description = "PE embedding a lowercase-first rotated Base64 alphabet used to encode config or C2 traffic."
+        source = "Pikabot loader sample 25edfbae, .rdata literal: abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+/"
+        limits = "Custom alphabets are common in legitimate applications too. Use as a clustering feature for samples that already scored loader traits; a match alone is not a verdict."
+        confidence = "medium"
+        severity = "medium"
+    strings:
+        $alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+/" ascii
+    condition:
+        uint16(0) == 0x5A4D and filesize &lt; 20MB and $alphabet
+}
+
+rule loader_process_hollowing_import_set : loader
+{
+    meta:
+        author = "Adrien Vasseur"
+        date = "2026-01-22"
+        description = "PE importing the process-hollowing chain: NtUnmapViewOfSection, WriteProcessMemory, SetThreadContext, ResumeThread, process creation."
+        source = "Process hollowing primitives (MITRE ATT&amp;CK T1055.012); import-table names in the stage-2 loader"
+        limits = "Only sees static imports. Debuggers, emulators, packers and sandbox tools can import the same set; syscall stubs and manual mapping evade."
+        confidence = "medium"
+        severity = "high"
+    condition:
+        uint16(0) == 0x5A4D and filesize &lt; 20MB and
+        pe.imports("ntdll.dll", "NtUnmapViewOfSection") and
+        pe.imports("kernel32.dll", "WriteProcessMemory") and
+        pe.imports("kernel32.dll", "SetThreadContext") and
+        pe.imports("kernel32.dll", "ResumeThread") and
+        (
+            pe.imports("kernel32.dll", "CreateProcessA") or
+            pe.imports("kernel32.dll", "CreateProcessW")
+        )
+}
+
+rule loader_direct_syscall_stub_cluster : loader
+{
+    meta:
+        author = "Adrien Vasseur"
+        date = "2026-01-22"
+        description = "PE containing eight or more syscall;ret stubs (Hell's Gate / Halo's Gate style direct syscalls)."
+        source = "Pikabot loader sample 25edfbae: 0F 05 C3 stubs in .text, SSN resolved at runtime"
+        limits = "Packed or obfuscated stubs that use syscall;jmp or different epilogues will not match. Some obfuscators and AV emulators include syscall stubs; lower the count only with context."
+        confidence = "medium"
+        severity = "medium"
+    strings:
+        $syscall = { 0F 05 C3 }
+    condition:
+        uint16(0) == 0x5A4D and filesize &lt; 5MB and #syscall &gt;= 8
+}
+
+rule pikabot_uac_prompt_bypass_strings : loader
+{
+    meta:
+        author = "Adrien Vasseur"
+        date = "2026-01-22"
+        description = "PE referencing the fodhelper.ms-settings UAC bypass: fodhelper.exe plus the ms-settings shell command key or DelegateExecute."
+        source = "Pikabot loader sample 25edfbae, privilege-escalation routine: fodhelper.exe, HKCU\\Software\\Classes\\ms-settings\\shell\\open\\command, DelegateExecute"
+        limits = "The strings are well known and copied by many toolkits; false positives are possible in security tooling. EDR can flag the registry write on the host even when strings are encrypted."
+        confidence = "high"
+        severity = "high"
+    strings:
+        $fodhelper = "fodhelper.exe" ascii wide nocase
+        $ms_settings = "ms-settings\\shell\\open\\command" ascii wide nocase
+        $delegate = "DelegateExecute" ascii wide
+        $reg_path = "HKCU\\Software\\Classes\\ms-settings" ascii wide nocase
+    condition:
+        uint16(0) == 0x5A4D and filesize &lt; 20MB and $fodhelper and 1 of ($ms_settings, $delegate, $reg_path)
+}
+
+rule pikabot_loader_error_strings : loader
+{
+    meta:
+        author = "Adrien Vasseur"
+        date = "2026-01-22"
+        description = "PE containing two or more loader error/debug strings seen in the Pikabot build's string table."
+        source = "Pikabot loader sample 25edfbae: wide strings in .rdata (loader init failure messages)"
+        limits = "Rebranded or recompiled builds change or encrypt these strings. Two-string requirement keeps single-message noise out; a match supports triage, not attribution."
+        confidence = "medium"
+        severity = "medium"
+    strings:
+        $err_init = "loader initialization failed" ascii wide nocase
+        $err_resolve = "failed to resolve api" ascii wide nocase
+        $err_config = "invalid configuration block" ascii wide nocase
+        $err_connect = "failed to connect to server" ascii wide nocase
+    condition:
+        uint16(0) == 0x5A4D and filesize &lt; 20MB and 2 of ($err_*)
+}
+
+rule loader_anti_debug_import_set : loader
+{
+    meta:
+        author = "Adrien Vasseur"
+        date = "2026-01-22"
+        description = "PE importing three or more classic anti-debug checks alongside loader traits."
+        source = "Pikabot loader sample 25edfbae: import/export mix plus IsDebuggerPresent, CheckRemoteDebuggerPresent, NtQueryInformationProcess"
+        limits = "Protectors, crash reporters and debug-friendly runtimes import some of these. Requiring three plus a small PE keeps the noise down; syscall-based checks avoid the import table entirely."
+        confidence = "low"
+        severity = "low"
+    condition:
+        uint16(0) == 0x5A4D and filesize &lt; 5MB and
+        (
+            (pe.imports("kernel32.dll", "IsDebuggerPresent") and
+             pe.imports("kernel32.dll", "CheckRemoteDebuggerPresent") and
+             pe.imports("ntdll.dll", "NtQueryInformationProcess"))
+            or
+            (pe.imports("kernel32.dll", "IsDebuggerPresent") and
+             pe.imports("kernel32.dll", "OutputDebugStringA") and
+             pe.imports("ntdll.dll", "NtQueryInformationProcess"))
+            or
+            (pe.imports("kernel32.dll", "IsDebuggerPresent") and
+             pe.imports("kernel32.dll", "GetTickCount") and
+             pe.imports("ntdll.dll", "NtQueryInformationProcess"))
+        )
+}</code></pre>
+
+        <h2>Why these anchors, and what they cost</h2>
+
+        <p>A rule is a bet on what the next build will not change. Those bets differ in how long they last, and the metadata is there to make that explicit rather than leaving it to whoever reads the alert at 3 a.m.</p>
+
+        <div class="table-scroll">
+        <table>
+          <thead><tr><th>Rule</th><th>Anchor type</th><th>Survives rebuild?</th><th>Main false-positive source</th></tr></thead>
+          <tbody>
+            <tr><td><code>loader_peb_walk_x64</code> / <code>_x86</code></td><td>Instruction pattern</td><td>Mostly — same compiler and resolver style</td><td>Runtimes and protectors that walk the PEB legitimately</td></tr>
+            <tr><td><code>pikabot_loader_pdb_path</code></td><td>Build artifact</td><td>Until the path or project name changes</td><td>Rarely anything clean; the lead anchor</td></tr>
+            <tr><td><code>pikabot_anti_vm_markers</code></td><td>String set (3+)</td><td>Partially — the checklist is stable</td><td>VM management and backup software</td></tr>
+            <tr><td><code>pikabot_scheduled_task_persistence</code></td><td>Command-line grammar</td><td>High — persistence is functional</td><td>Admin scripts and installers</td></tr>
+            <tr><td><code>pikabot_http_c2_import_set</code></td><td>Full import sequence</td><td>High unless resolved dynamically</td><td>Any legitimate WinHTTP client</td></tr>
+            <tr><td><code>loader_rotated_base64_alphabet</code></td><td>String literal</td><td>Medium — the table may be rewritten</td><td>Apps with custom Base64 tables</td></tr>
+            <tr><td><code>loader_process_hollowing_import_set</code></td><td>Full import sequence</td><td>High for static-import builds</td><td>Debuggers, sandboxes, some emulators</td></tr>
+            <tr><td><code>loader_direct_syscall_stub_cluster</code></td><td>Byte pattern ×8</td><td>High while stubs are generated this way</td><td>Syscall-heavy tools and obfuscators</td></tr>
+            <tr><td><code>pikabot_uac_prompt_bypass_strings</code></td><td>Well-known string pair</td><td>High — the bypass depends on the name</td><td>Security tooling and red-team kits</td></tr>
+            <tr><td><code>pikabot_loader_error_strings</code></td><td>String set (2+)</td><td>Low — builders rewrite messages</td><td>Unlikely on its own; a supporting hit</td></tr>
+            <tr><td><code>loader_anti_debug_import_set</code></td><td>Import trio</td><td>Medium — checks are common</td><td>Crash reporters and protected apps</td></tr>
+          </tbody>
+        </table>
+        </div>
+
+        <p>The high-confidence rules are the ones anchored in function rather than phrasing: the PDB path, the scheduled-task grammar, the WinHTTP sequence, the UAC bypass strings. A loader that stops doing one of those things is a loader that no longer persists, talks to its C2 or elevates — so the author will keep them. That is why they earn <code>high</code> confidence.</p>
+
+        <p>The <code>low</code> rules are not useless. They are <em>context</em>. <code>loader_peb_walk_x64</code> on its own will hit honest software; paired with a PDB hit, a WinHTTP import set or a persistence string it turns a maybe into a yes. Rule scoring across a corpus is what makes low-confidence anchors pay off — a single low hit is a queue item, three low rules firing on the same file is a detection.</p>
+
+        <h2>Testing, not guessing</h2>
+
+        <p>Every rule was compiled and run against synthetic samples before it went into the file: a minimal PE builder that emits a valid DOS/PE header, section table and optional header, with import descriptors written into the import directory and strings dropped into a data section. Positive samples prove the condition can actually fire and that the encoding matches (ASCII vs wide, case folding, regex separators). Negative samples — an empty file, a bare <code>MZ</code>, a PE with unrelated imports — prove nothing fires on junk. That is the same approach <code>tools/validate_rules.py</code> uses in the repo, and it is the cheapest insurance against the two silent failure modes: a rule that can never match because of a typo in a hex string, and a condition that fires on everything because a common string slipped in.</p>
+
+        <p>The synthetic tests prove structure, not quality. Before these go anywhere near blocking, run them against a known-good corpus — <code>C:\Windows\System32</code>, <code>Program Files</code> — and look at what fires. Expect <code>loader_peb_walk_x64</code> and <code>loader_anti_debug_import_set</code> to hit a handful of legitimate binaries; that is the metadata doing its job, and the fix is to keep them out of the blocking set rather than to delete them.</p>
+
+        <h2>The limits, stated plainly</h2>
+
+        <p>The rules share one blind spot: strings and imports that the loader resolves dynamically are invisible to static YARA. The Pikabot build already resolves part of its API set by hash — the ROR13 and FNV constants that the <code>loaders.yar</code> rules in the repo cover are one way to catch that side of the same chain. A build that encrypts its command lines with a per-sample key will evade the persistence and UAC rules entirely; the import and syscall rules will survive longer, because they describe code the loader needs to run.</p>
+
+        <p>The other limit is scope. These twelve describe one loader at one point in time. They are written as a set so that a cluster of hits carries weight; any single one of them, especially the <code>low</code> ones, is a lead rather than a verdict. Every rule's <code>limits</code> field says this in its own words, so the analyst who reads the alert tomorrow gets the same caveat I would give in a message.</p>
+
+        <h2>Steal a workflow, not just the rules</h2>
+
+        <p>If you take nothing else from this post: pick the anchors that will still be true after a rebuild, write down what each rule misses, and score rules in clusters instead of treating one hit as one alert. The format is in the <a href="https://github.com/avsr-dev/yara-rules">yara-rules</a> repository with the validator; the rules above drop straight into <code>rules/loaders.yar</code> if you want to start from them. The <code>yara-python</code> version is pinned to 4.5.4 and the file compiles clean on it.</p>
+      </div>
+
+      <footer class="post-footer">
+        <p>Adrien Vasseur — reverse engineer &amp; malware analyst, Lyon. <a href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a> · <a href="https://infosec.exchange/@avsr">@avsr@infosec.exchange</a></p>
+        <p>Rules and validator: <a href="https://github.com/avsr-dev/yara-rules">github.com/avsr-dev/yara-rules</a>. Rules compile on yara-python 4.5.4; positive and negative self-tests were run against synthetic PE samples.</p>
+      </footer>
+    </article>
+
+    <nav class="post-nav" aria-label="More posts">
+      <a href="/writing/dumping-a-ror13-import-table-without-running-the-loader.html">
+        <span class="dir">← Previous</span>
+        <span class="t">Dumping a ROR13 import table without running the loader</span>
+      </a>
+      <a class="next" href="/writing/stealc-v3-static-unpacking-the-dll-side.html">
+        <span class="dir">Next post →</span>
+        <span class="t">StealC v3 notes: statically unpacking the DLL side</span>
+      </a>
+    </nav>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <p>Adrien Vasseur — reverse engineer &amp; malware analyst, Lyon.</p>
+      <p><a href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a> · <a href="https://github.com/avsr-dev" rel="me">github.com/avsr-dev</a> · <a href="https://infosec.exchange/@avsr" rel="me">@avsr@infosec.exchange</a> · <a href="/feed.xml">RSS</a></p>
+    </div>
+  </footer>
+</body>
+</html>

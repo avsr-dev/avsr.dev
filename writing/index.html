@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Writing — Adrien Vasseur</title>
+  <meta name="description" content="Malware analysis notes by Adrien Vasseur (avsr): loaders, hashed imports, StealC, BYOVD and YARA rules.">
+  <link rel="canonical" href="https://avsr.dev/writing/">
+  <meta name="theme-color" content="#0a0d11">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="alternate" type="application/rss+xml" title="avsr.dev — writing" href="/feed.xml">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Writing — Adrien Vasseur">
+  <meta property="og:description" content="Malware analysis notes: loaders, hashed imports, StealC, BYOVD and YARA rules.">
+  <meta property="og:url" content="https://avsr.dev/writing/">
+  <meta property="og:site_name" content="avsr.dev">
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/">avsr<span>.dev</span></a>
+      <nav aria-label="Primary">
+        <a href="/writing/" aria-current="page">Writing</a>
+        <a href="/about.html">About</a>
+        <a href="/feed.xml">RSS</a>
+        <a href="https://github.com/avsr-dev" rel="me">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="wrap">
+    <section class="page">
+      <p class="eyebrow">avsr.dev</p>
+      <h1>Writing</h1>
+      <p class="lede">Notes from the lab: loaders, stealers, drivers, and the detection rules that come out of them. RSS at <a href="/feed.xml">/feed.xml</a>.</p>
+
+      <div style="margin-top: 26px;">
+        <article class="post-item">
+          <time datetime="2026-03-19">2026-03-19</time>
+          <div>
+            <h3><a href="/writing/from-a-squeaky-driver-to-a-terminated-process.html">From a squeaky driver to a terminated process: tracing a BYOVD attempt</a></h3>
+            <p>A valid 2012 signature and nothing worth flagging. How a loader used an old signed driver to strip a process's protection, and how to trace it from the service key to the IOCTL that did the killing.</p>
+            <ul class="tags"><li>byovd</li><li>windows</li><li>incident-response</li></ul>
+          </div>
+        </article>
+
+        <article class="post-item">
+          <time datetime="2026-02-18">2026-02-18</time>
+          <div>
+            <h3><a href="/writing/stealc-v3-static-unpacking-the-dll-side.html">StealC v3 notes: statically unpacking the DLL side</a></h3>
+            <p>One export, one high-entropy blob, one RC4 routine. Carving the stage-2 module out of a StealC v3 DLL without opening a debugger, and reading its config, C2 protocol and browser grabbers.</p>
+            <ul class="tags"><li>stealc</li><li>unpacking</li><li>malware-analysis</li></ul>
+          </div>
+        </article>
+
+        <article class="post-item">
+          <time datetime="2026-01-22">2026-01-22</time>
+          <div>
+            <h3><a href="/writing/yara-is-a-scalpel.html">YARA is a scalpel: 12 high-signal rules from a Pikabot sample</a></h3>
+            <p>Anyone can turn IOCs into a rule. The craft is choosing anchors that survive the next rebuild and stay quiet on clean files — twelve rules, each with the evidence it was built on and what it will miss.</p>
+            <ul class="tags"><li>yara</li><li>pikabot</li><li>detection</li></ul>
+          </div>
+        </article>
+
+        <article class="post-item">
+          <time datetime="2025-11-12">2025-11-12</time>
+          <div>
+            <h3><a href="/writing/dumping-a-ror13-import-table-without-running-the-loader.html">Dumping a ROR13 import table without running the loader</a></h3>
+            <p>A 47 KB second-stage loader resolved every API through a ROR13 table and imported exactly one function. How to read the table straight out of the binary and name every entry.</p>
+            <ul class="tags"><li>loaders</li><li>ror13</li><li>ida</li></ul>
+          </div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <p>Adrien Vasseur — reverse engineer &amp; malware analyst, Lyon.</p>
+      <p><a href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a> · <a href="https://github.com/avsr-dev" rel="me">github.com/avsr-dev</a> · <a href="https://infosec.exchange/@avsr" rel="me">@avsr@infosec.exchange</a> · <a href="/feed.xml">RSS</a></p>
+    </div>
+  </footer>
+</body>
+</html>

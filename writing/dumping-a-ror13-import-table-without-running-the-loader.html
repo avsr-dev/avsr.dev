@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dumping a ROR13 import table without running the loader — avsr.dev</title>
+  <meta name="description" content="How to read a ROR13-add WinAPI hash table straight out of a Windows loader binary — and name every entry — without a debugger.">
+  <link rel="canonical" href="https://avsr.dev/writing/dumping-a-ror13-import-table-without-running-the-loader.html">
+  <meta name="theme-color" content="#0a0d11">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="alternate" type="application/rss+xml" title="avsr.dev — writing" href="/feed.xml">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Dumping a ROR13 import table without running the loader">
+  <meta property="og:description" content="A 47 KB second-stage loader resolved every API through a ROR13 table and imported exactly one function. How to read the table straight out of the binary.">
+  <meta property="og:url" content="https://avsr.dev/writing/dumping-a-ror13-import-table-without-running-the-loader.html">
+  <meta property="og:site_name" content="avsr.dev">
+  <meta property="article:published_time" content="2025-11-12">
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/">avsr<span>.dev</span></a>
+      <nav aria-label="Primary">
+        <a href="/writing/" aria-current="page">Writing</a>
+        <a href="/about.html">About</a>
+        <a href="/feed.xml">RSS</a>
+        <a href="https://github.com/avsr-dev" rel="me">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="wrap">
+    <article class="post">
+      <p class="kicker"><a href="/writing/">Writing</a> · 2025-11-12</p>
+      <h1 class="post-title">Dumping a ROR13 import table without running the loader</h1>
+      <p class="lede">A 47 KB second-stage loader resolved every API through a ROR13 table and imported exactly one function. The table is plaintext. Here is how to read it straight out of the binary — and name every entry — without a debugger in sight.</p>
+      <p class="post-meta">Adrien Vasseur · approx. 8 min read · <a href="https://github.com/avsr-dev/loaderlens">loaderlens</a> · <a href="https://github.com/avsr-dev/coldpage">coldpage</a></p>
+
+      <div class="prose">
+        <p>The sample came out of a macro document that had been doing the rounds in a French-language invoice campaign at the end of October. The document dropped one file and that file, once started, loaded a second stage from its own resources. The stage-2 loader is 47 KB of plain x86, not packed, and its import table contains a single function: <code>kernel32.dll!ExitProcess</code>. Everything else it calls, it finds itself.</p>
+
+        <p>Loaders like this almost always use the same trick. They walk the PEB to find <code>kernel32.dll</code>, parse its export directory, and compare export names against a list of precomputed hashes instead of calling <code>GetProcAddress</code> with a readable string. The most common hash in commodity Windows loaders is the old Metasploit ROR13-add — three instructions in the hash loop, easy to spot in IDA, and boringly easy to invert once you know the algorithm. If the list of hashes sits in plaintext in <code>.rdata</code> (and in this sample it does), there is nothing to emulate and nothing to run: you can name every API from the bytes alone.</p>
+
+        <h2>First pass</h2>
+
+        <p>Before opening a disassembler, run the file through <code>coldpage</code> to see what shape it has. The whole thing is static — the file is read, hashed and parsed, never executed.</p>
+
+<pre><code>$ coldpage stage2.bin
+file       stage2.bin
+size       48128 bytes
+type       PE32
+sha256     ff5b7862bee328e5e6d8fedc95b8a528ccb124b0bf050e9783104b07a5c211b1
+sha1       2059dd242658782d4b2a27058bbf8a1a70996e44
+md5        b325fe102d867e297730fed3e023b281
+entropy    5.842
+
+[PE] PE32 i386, entry 0x4a20, image base 0x400000
+     executable, subsystem Windows GUI, compiled 2025-10-28 22:14:07 UTC
+     name     vaddr      raw        rawsize  entropy  flags
+     .text    0x1000     0x400      0x9a00   6.291    x
+     .rdata   0xb000     0x9e00     0x1600   4.871    --
+     .data    0xd000     0xb400     0x800    2.114    w
+     imports (1 functions from 1 DLLs):
+       kernel32.dll             ExitProcess
+
+strings    118 extracted (use --strings to print them)</code></pre>
+
+        <p>Two things stand out. The section entropies say the file is not packed — <code>.text</code> at 6.29 is ordinary compiled code. And the import table is one function from one DLL, which guarantees the loader has its own resolver. The extracted strings are mostly error messages and HTTP header fragments; no API names, which is consistent.</p>
+
+        <h2>The hash loop in IDA</h2>
+
+        <p>Open the sample in IDA, let auto-analysis finish, and look at the functions around the entry point. The loader reserves a large stack frame, resolves a handle to <code>kernel32.dll</code>, then calls a small function with two arguments: a module base and a 32-bit value. The callee walks the export directory. In the middle of it sits the hash routine.</p>
+
+<pre><code>.text:00401B12 hash_name       proc near
+.text:00401B12                 xor     eax, eax
+.text:00401B14                 mov     ecx, [esp+4]
+.text:00401B18
+.text:00401B18 loop_name:      movzx   edx, byte ptr [ecx]
+.text:00401B1B                 test    edx, edx
+.text:00401B1D                 jz      short done
+.text:00401B1F                 ror     eax, 0Dh
+.text:00401B22                 add     eax, edx
+.text:00401B24                 inc     ecx
+.text:00401B25                 jmp     short loop_name
+.text:00401B27                 ; ... alignment ...
+.text:00401B2E done:           retn
+.text:00401B2E hash_name       endp</code></pre>
+
+        <p>Three instructions carry the algorithm: <code>ror eax, 0Dh</code> (rotate right by 13), <code>add eax, edx</code>, move to the next byte. Starting from zero, over the bytes of an export name, that is:</p>
+
+<pre><code>def ror13_add(name: str) -&gt; int:
+    value = 0
+    for byte in name.encode("ascii"):
+        value = ((value &gt;&gt; 13) | (value &lt;&lt; 19)) &amp; 0xFFFFFFFF
+        value = (value + byte) &amp; 0xFFFFFFFF
+    return value</code></pre>
+
+        <p>This is the Metasploit shellcode hash, give or take a register. It produces the values every loader author has seen in hex dumps for twenty years:</p>
+
+<pre><code>LoadLibraryA     0xEC0E4E8E
+GetProcAddress   0x7C0DFCAA
+VirtualAlloc     0x91AFCA54
+VirtualProtect   0x7946C61B
+CreateProcessA   0x16B3FE72
+WinExec          0x0E8AFE98
+CloseHandle      0x0FFD97FB
+WriteFile        0xE80A791F</code></pre>
+
+        <p>The caller does <code>repne scasd</code>-style comparisons against an inline table. Follow the xref on the value <code>0EC0E4E8Eh</code> and IDA lands in <code>.rdata</code> at <code>0x40C104</code> — a count, then twelve dwords, one after the other. No encryption, no per-build key, no interleaving with module IDs. In this sample the author did not even bother to hide the structure:</p>
+
+<pre><code>.rdata:0040C100                 db  0Ch dup(?)     ; padding?
+.rdata:0040C104 table_count     dd  0Ch              ; 12 entries
+.rdata:0040C108 table_0         dd  0EC0E4E8Eh       ; LoadLibraryA
+.rdata:0040C10C table_1         dd  07C0DFCAAh       ; GetProcAddress
+.rdata:0040C110 table_2         dd  091AFCA54h       ; VirtualAlloc
+.rdata:0040C114 table_3         dd  07946C61Bh       ; VirtualProtect
+.rdata:0040C118 table_4         dd  0030633ACh       ; VirtualFree
+.rdata:0040C11C table_5         dd  0CA2BD06Bh       ; CreateThread
+.rdata:0040C120 table_6         dd  016B3FE72h       ; CreateProcessA
+.rdata:0040C124 table_7         dd  00E8AFE98h       ; WinExec
+.rdata:0040C128 table_8         dd  073E2D87Eh       ; ExitProcess
+.rdata:0040C12C table_9         dd  0D3324904h       ; GetModuleHandleA
+.rdata:0040C130 table_10        dd  00FFD97FBh       ; CloseHandle
+.rdata:0040C134 table_11        dd  0E80A791Fh       ; WriteFile</code></pre>
+
+        <p>Those twelve comments were not there when IDA loaded the file, of course. They are what the resolver below produced.</p>
+
+        <h2>Resolving the table offline</h2>
+
+        <p>To turn hashes into names you need the same input the loader uses: the list of export names of <code>kernel32.dll</code>. Enumerate exports with <code>pefile</code>, hash every name in both original and lowercase form (most loaders fold case before hashing), then look up each dword from the table. The whole script is forty lines:</p>
+
+<pre><code>#!/usr/bin/env python3
+"""Resolve a raw dword ROR13 hash table against a DLL's export directory."""
+
+import argparse
+import pathlib
+import struct
+
+import pefile
+
+
+def ror13_add(name: str) -&gt; int:
+    value = 0
+    for byte in name.encode("ascii"):
+        value = ((value &gt;&gt; 13) | (value &lt;&lt; 19)) &amp; 0xFFFFFFFF
+        value = (value + byte) &amp; 0xFFFFFFFF
+    return value
+
+
+def export_hashes(dll_path: pathlib.Path) -&gt; dict[int, str]:
+    pe = pefile.PE(str(dll_path), fast_load=True)
+    pe.parse_data_directories(
+        directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_EXPORT"]]
+    )
+    table: dict[int, str] = {}
+    for symbol in pe.DIRECTORY_ENTRY_EXPORT.symbols:
+        if not symbol.name:
+            continue
+        name = symbol.name.decode("ascii", errors="ignore")
+        table.setdefault(ror13_add(name), name)
+        table.setdefault(ror13_add(name.lower()), name.lower())
+    return table
+
+
+def main() -&gt; None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("dll", type=pathlib.Path)
+    parser.add_argument("table", type=pathlib.Path, help="raw little-endian dwords")
+    args = parser.parse_args()
+
+    hashes = export_hashes(args.dll)
+    raw = args.table.read_bytes()
+    raw = raw[: len(raw) &amp; ~3]
+    for index, (value,) in enumerate(struct.iter_unpack("&lt;I", raw)):
+        print(f"{index:2d}  0x{value:08x}  {hashes.get(value, '?')}")
+
+
+if __name__ == "__main__":
+    main()</code></pre>
+
+        <p>Dump the 48 bytes at <code>0x40C104</code> into <code>table.bin</code> (IDA: select the range, <em>Edit ▸ Export data</em>, or in a hex editor use the file offset — RVA <code>0xC104</code> in <code>.rdata</code> maps to file offset <code>0xAF04</code> here). Then run it against the <code>kernel32.dll</code> from the target Windows build:</p>
+
+<pre><code>$ python resolve_table.py C:\Windows\System32\kernel32.dll table.bin
+ 0  0xec0e4e8e  LoadLibraryA
+ 1  0x7c0dfcaa  GetProcAddress
+ 2  0x91afca54  VirtualAlloc
+ 3  0x7946c61b  VirtualProtect
+ 4  0x030633ac  VirtualFree
+ 5  0xca2bd06b  CreateThread
+ 6  0x16b3fe72  CreateProcessA
+ 7  0x0e8afe98  WinExec
+ 8  0x73e2d87e  ExitProcess
+ 9  0xd3324904  GetModuleHandleA
+10  0x0ffd97fb  CloseHandle
+11  0xe80a791f  WriteFile</code></pre>
+
+        <p>Twelve for twelve, no gaps. From there the rest of the loader reads like source code. The function that consumes the table resolves <code>LoadLibraryA</code> and <code>GetProcAddress</code> first, then pulls in <code>ws2_32.dll</code> and <code>winhttp.dll</code> by name; <code>CreateProcessA</code> and <code>WinExec</code> are used on a command line built in <code>.data</code>; <code>VirtualAlloc</code>/<code>VirtualProtect</code> show up around a buffer that is filled from an <code>http://</code> URL embedded further down in <code>.data</code>.</p>
+
+        <h2>Doing it inside IDA with loaderlens</h2>
+
+        <p>Doing this by hand for one table is an afternoon; doing it for a hundred samples is a script. I wrapped the same idea in an IDA Pro plugin, <a href="https://github.com/avsr-dev/loaderlens">loaderlens</a>. It reads the immediate operands of the function under the cursor, looks each one up in a hash table built from the WinAPI seed list (plus an optional wordlist), and writes the resolved name as a comment on the instruction. It supports ROR13-add along with FNV-1a 32/64, CRC32, djb2 and djb2-xor, which covers most loaders I run into:</p>
+
+<pre><code>LoaderLens: 0x401B3A  loaderlens: ror13_add -&gt; kernel32.dll!LoadLibraryA
+LoaderLens: 0x401B44  loaderlens: ror13_add -&gt; kernel32.dll!GetProcAddress
+LoaderLens: 0x401B4E  loaderlens: ror13_add -&gt; kernel32.dll!VirtualAlloc
+LoaderLens: 0x401B58  loaderlens: ror13_add -&gt; kernel32.dll!VirtualProtect
+LoaderLens: 4 site(s) resolved.</code></pre>
+
+        <p>For tables in <code>.rdata</code> — where the constants are data, not immediates — there is an offline CLI that uses the same hash core. Feed it the dumped dwords and it prints the matches:</p>
+
+<pre><code>$ python -m loaderlens_core 0xec0e4e8e 0x7c0dfcaa 0x91afca54 0x7946c61b
+0xec0e4e8e: ror13_add [as-is] -&gt; kernel32.dll!LoadLibraryA
+0x7c0dfcaa: ror13_add [as-is] -&gt; kernel32.dll!GetProcAddress
+0x91afca54: ror13_add [as-is] -&gt; kernel32.dll!VirtualAlloc
+0x7946c61b: ror13_add [as-is] -&gt; kernel32.dll!VirtualProtect</code></pre>
+
+        <p>If you do not know an API's hash yet, <code>--name</code> prints every algorithm for a given export name; that is also how the byte patterns in the <a href="https://github.com/avsr-dev/yara-rules">yara-rules</a> loader rules were generated.</p>
+
+        <h2>Where this stops working</h2>
+
+        <p>The method is exact for plaintext, unsalted 32-bit tables. It falls apart in predictable ways, and each one tells you something about the sample:</p>
+
+        <ul>
+          <li><strong>Encrypted or encoded tables.</strong> If the dwords look random and nothing resolves, the loader decrypts the table at runtime with a key in <code>.data</code> or derived from the machine. Look for the XOR/add loop just before the comparison loop; in this family it is a single-byte XOR, which you can brute-force in a few lines.</li>
+          <li><strong>FNV-1a or a salted variant.</strong> The hash loop will read <code>imul eax, 0x01000193</code> and <code>xor</code> instead of <code>ror</code>/<code>add</code>. That is the FNV-1a 32 family; loaderlens has it built in. If a constant XOR or a per-build seed is applied before comparison, the unsalted oracle will not match — note the seed and resolve with a modified script.</li>
+          <li><strong>64-bit FNV-1a.</strong> The loop <code>mov rcx, 0xCBF29CE484222325</code> / <code>imul rcx, 0x100000001B3</code> / <code>xor</code>. Same idea, 64-bit compare; loaderlens handles those values too.</li>
+          <li><strong>Hash collisions.</strong> ROR13-add is not a cryptographic hash: two exports can collide, and the lowercase fold doubles the candidate pool. When the resolver prints more than one name for a value, look at how the loader uses the result — <code>LoadLibraryA</code> returns a module handle, <code>ExitProcess</code> does not — rather than renaming blindly.</li>
+          <li><strong>Forwarded exports and missing names.</strong> Hashing only the export-name table is right (that is what the loader reads), but a name forwarded to another DLL still appears there under its own name. If your resolver reports <code>?</code>, either the target Windows build does not export that name, or the table calls an API outside the seed list; add it with <code>--wordlist</code>.</li>
+        </ul>
+
+        <p>None of this names the campaign. What it does give you is the loader's capability list — network, file, process execution — straight from the bytes, with no sandbox needed and no execution risk. In this case it also gave the next lead: the table's last entry, <code>WriteFile</code>, is where the second stage gets written to disk before <code>CreateProcessA</code> is called on it.</p>
+
+        <h2>Indicators</h2>
+
+        <p>Sample <code>stage2.bin</code>, SHA-256 <code>ff5b7862bee328e5e6d8fedc95b8a528ccb124b0bf050e9783104b07a5c211b1</code>. Compiled 2025-10-28 22:14:07 UTC. ROR13 table at <code>0x40C104</code>, twelve entries, matching the <code>loader_ror13_api_hash_constants</code> rule in <code>yara-rules</code>. Resolving the table took about ten minutes; the rest of the afternoon went into the download routine that follows <code>GetProcAddress</code>, which is a story for another post.</p>
+      </div>
+
+      <footer class="post-footer">
+        <p>Adrien Vasseur — reverse engineer &amp; malware analyst, Lyon. <a href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a> · <a href="https://infosec.exchange/@avsr">@avsr@infosec.exchange</a></p>
+        <p>Tools used here: <a href="https://github.com/avsr-dev/loaderlens">loaderlens</a>, <a href="https://github.com/avsr-dev/coldpage">coldpage</a>, <a href="https://github.com/avsr-dev/yara-rules">yara-rules</a>. The resolver script above is short enough to retype; adapt it freely.</p>
+      </footer>
+    </article>
+
+    <nav class="post-nav" aria-label="More posts">
+      <span></span>
+      <a class="next" href="/writing/yara-is-a-scalpel.html">
+        <span class="dir">Next post →</span>
+        <span class="t">YARA is a scalpel: 12 high-signal rules from a Pikabot sample</span>
+      </a>
+    </nav>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <p>Adrien Vasseur — reverse engineer &amp; malware analyst, Lyon.</p>
+      <p><a href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a> · <a href="https://github.com/avsr-dev" rel="me">github.com/avsr-dev</a> · <a href="https://infosec.exchange/@avsr" rel="me">@avsr@infosec.exchange</a> · <a href="/feed.xml">RSS</a></p>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/">
   <channel>
-    <title>avsr.dev — writing</title>
+    <title>avsr.dev - writing</title>
     <link>https://avsr.dev/</link>
     <atom:link href="https://avsr.dev/feed.xml" rel="self" type="application/rss+xml"/>
     <description>Malware analysis notes by Adrien Vasseur (avsr): loaders, hashed imports, StealC, BYOVD and YARA rules.</description>
@@ -44,7 +44,7 @@
       <category>yara</category>
       <category>pikabot</category>
       <category>detection</category>
-      <description>Anyone can turn IOCs into a rule. The craft is choosing anchors that survive the next rebuild and stay quiet on clean files — twelve rules built from a Pikabot loader sample, each with its evidence and what it will miss.</description>
+      <description>Anyone can turn IOCs into a rule. The craft is choosing anchors that survive the next rebuild and stay quiet on clean files - twelve rules built from a Pikabot loader sample, each with its evidence and what it will miss.</description>
     </item>
 
     <item>

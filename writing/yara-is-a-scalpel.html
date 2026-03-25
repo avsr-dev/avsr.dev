@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>YARA is a scalpel: 12 high-signal rules from a Pikabot sample — avsr.dev</title>
-  <meta name="description" content="Anyone can turn IOCs into a YARA rule. The craft is choosing anchors that survive the next rebuild and stay quiet on clean files — twelve rules built from a Pikabot loader sample, each with its evidence and its limits.">
+  <title>YARA is a scalpel: 12 high-signal rules from a Pikabot sample - avsr.dev</title>
+  <meta name="description" content="Anyone can turn IOCs into a YARA rule. The craft is choosing anchors that survive the next rebuild and stay quiet on clean files - twelve rules built from a Pikabot loader sample, each with its evidence and its limits.">
   <link rel="canonical" href="https://avsr.dev/writing/yara-is-a-scalpel.html">
   <meta name="theme-color" content="#0a0d11">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="alternate" type="application/rss+xml" title="avsr.dev — writing" href="/feed.xml">
+  <link rel="alternate" type="application/rss+xml" title="avsr.dev - writing" href="/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:title" content="YARA is a scalpel: 12 high-signal rules from a Pikabot sample">
-  <meta property="og:description" content="Twelve rules built from a Pikabot loader sample — the evidence each one stands on, and what it will miss.">
+  <meta property="og:description" content="Twelve rules built from a Pikabot loader sample - the evidence each one stands on, and what it will miss.">
   <meta property="og:url" content="https://avsr.dev/writing/yara-is-a-scalpel.html">
   <meta property="og:site_name" content="avsr.dev">
   <meta property="article:published_time" content="2026-01-22">
@@ -35,15 +35,15 @@
     <article class="post">
       <p class="kicker"><a href="/writing/">Writing</a> · 2026-01-22</p>
       <h1 class="post-title">YARA is a scalpel: 12 high-signal rules from a Pikabot sample</h1>
-      <p class="lede">Anyone can turn IOCs into a rule. The craft is choosing anchors that survive the next rebuild and stay quiet on clean files. Here are twelve rules built from one Pikabot loader sample — the evidence each stands on, and what it will miss.</p>
+      <p class="lede">Anyone can turn IOCs into a rule. The craft is choosing anchors that survive the next rebuild and stay quiet on clean files. Here are twelve rules built from one Pikabot loader sample - the evidence each stands on, and what it will miss.</p>
       <p class="post-meta">Adrien Vasseur · approx. 11 min read · <a href="https://github.com/avsr-dev/yara-rules">yara-rules</a></p>
 
       <div class="prose">
-        <p>Every analyst has written a rule like this at some point: a SHA-256 in <code>meta</code>, three strings from the sample, a condition that is just the AND of them. It matches exactly one file — the one you already have — and then it stops mattering. The next rebuild renames the strings, moves the sections and the rule is dead. Worse, the sloppy version of the same habit — a single common string like <code>cmd.exe</code> — alerts on half of <code>System32</code>.</p>
+        <p>Every analyst has written a rule like this at some point: a SHA-256 in <code>meta</code>, three strings from the sample, a condition that is just the AND of them. It matches exactly one file - the one you already have - and then it stops mattering. The next rebuild renames the strings, moves the sections and the rule is dead. Worse, the sloppy version of the same habit - a single common string like <code>cmd.exe</code> - alerts on half of <code>System32</code>.</p>
 
-        <p>A useful rule does two jobs at once. It has to <strong>fire on the family across rebuilds</strong>, using anchors that come from the code or the build pipeline rather than from the delivery chain. And it has to <strong>stay silent on clean files</strong>, which means being honest about how common its anchors are and gating on the context that makes them suspicious. The rest is metadata and discipline: every rule says where it came from, what it catches, and — the part most people skip — what it does not.</p>
+        <p>A useful rule does two jobs at once. It has to <strong>fire on the family across rebuilds</strong>, using anchors that come from the code or the build pipeline rather than from the delivery chain. And it has to <strong>stay silent on clean files</strong>, which means being honest about how common its anchors are and gating on the context that makes them suspicious. The rest is metadata and discipline: every rule says where it came from, what it catches, and - the part most people skip - what it does not.</p>
 
-        <p>These twelve come out of one Pikabot loader sample I pulled apart in January. For the write-up I am only naming the rule set; the sample hash is left out on purpose (it is in the private notes, and the rules do not depend on it). The rules live on their own in the post, but the format and the metadata schema mirror the <a href="https://github.com/avsr-dev/yara-rules">yara-rules</a> repository — every rule carries <code>author</code>, <code>date</code>, <code>description</code>, <code>source</code>, <code>limits</code>, <code>confidence</code> and <code>severity</code>, and the whole file compiles under <code>yara-python</code> 4.5.4.</p>
+        <p>These twelve come out of one Pikabot loader sample I pulled apart in January. For the write-up I am only naming the rule set; the sample hash is left out on purpose (it is in the private notes, and the rules do not depend on it). The rules live on their own in the post, but the format and the metadata schema mirror the <a href="https://github.com/avsr-dev/yara-rules">yara-rules</a> repository - every rule carries <code>author</code>, <code>date</code>, <code>description</code>, <code>source</code>, <code>limits</code>, <code>confidence</code> and <code>severity</code>, and the whole file compiles under <code>yara-python</code> 4.5.4.</p>
 
         <h2>What the sample gave me</h2>
 
@@ -56,7 +56,7 @@
           <li><strong>Persistence.</strong> A scheduled task command line: <code>schtasks</code> with an <code>onlogon</code> trigger, <code>/rl highest</code>, <code>/ru system</code>, launching through <code>cmd.exe</code>.</li>
           <li><strong>A C2 channel.</strong> WinHTTP client imports (<code>WinHttpOpen</code>, <code>WinHttpConnect</code>, <code>WinHttpOpenRequest</code>, <code>WinHttpSendRequest</code>, <code>WinHttpReadData</code>), plus a rotated Base64 alphabet in <code>.rdata</code> for the config and requests.</li>
           <li><strong>Process hollowing imports.</strong> <code>NtUnmapViewOfSection</code>, <code>WriteProcessMemory</code>, <code>SetThreadContext</code>, <code>ResumeThread</code>, <code>CreateProcessA/W</code>.</li>
-          <li><strong>Direct syscalls.</strong> Eight or more <code>syscall; ret</code> stubs in <code>.text</code> — the Hell's Gate / Halo's Gate pattern.</li>
+          <li><strong>Direct syscalls.</strong> Eight or more <code>syscall; ret</code> stubs in <code>.text</code> - the Hell's Gate / Halo's Gate pattern.</li>
           <li><strong>A UAC bypass.</strong> <code>fodhelper.exe</code> plus the <code>ms-settings\shell\open\command</code> registry path and <code>DelegateExecute</code>.</li>
           <li><strong>Loader error strings.</strong> A small block of wide strings in <code>.rdata</code> for initialization failures.</li>
         </ul>
@@ -311,34 +311,34 @@ rule loader_anti_debug_import_set : loader
         <table>
           <thead><tr><th>Rule</th><th>Anchor type</th><th>Survives rebuild?</th><th>Main false-positive source</th></tr></thead>
           <tbody>
-            <tr><td><code>loader_peb_walk_x64</code> / <code>_x86</code></td><td>Instruction pattern</td><td>Mostly — same compiler and resolver style</td><td>Runtimes and protectors that walk the PEB legitimately</td></tr>
+            <tr><td><code>loader_peb_walk_x64</code> / <code>_x86</code></td><td>Instruction pattern</td><td>Mostly - same compiler and resolver style</td><td>Runtimes and protectors that walk the PEB legitimately</td></tr>
             <tr><td><code>pikabot_loader_pdb_path</code></td><td>Build artifact</td><td>Until the path or project name changes</td><td>Rarely anything clean; the lead anchor</td></tr>
-            <tr><td><code>pikabot_anti_vm_markers</code></td><td>String set (3+)</td><td>Partially — the checklist is stable</td><td>VM management and backup software</td></tr>
-            <tr><td><code>pikabot_scheduled_task_persistence</code></td><td>Command-line grammar</td><td>High — persistence is functional</td><td>Admin scripts and installers</td></tr>
+            <tr><td><code>pikabot_anti_vm_markers</code></td><td>String set (3+)</td><td>Partially - the checklist is stable</td><td>VM management and backup software</td></tr>
+            <tr><td><code>pikabot_scheduled_task_persistence</code></td><td>Command-line grammar</td><td>High - persistence is functional</td><td>Admin scripts and installers</td></tr>
             <tr><td><code>pikabot_http_c2_import_set</code></td><td>Full import sequence</td><td>High unless resolved dynamically</td><td>Any legitimate WinHTTP client</td></tr>
-            <tr><td><code>loader_rotated_base64_alphabet</code></td><td>String literal</td><td>Medium — the table may be rewritten</td><td>Apps with custom Base64 tables</td></tr>
+            <tr><td><code>loader_rotated_base64_alphabet</code></td><td>String literal</td><td>Medium - the table may be rewritten</td><td>Apps with custom Base64 tables</td></tr>
             <tr><td><code>loader_process_hollowing_import_set</code></td><td>Full import sequence</td><td>High for static-import builds</td><td>Debuggers, sandboxes, some emulators</td></tr>
             <tr><td><code>loader_direct_syscall_stub_cluster</code></td><td>Byte pattern ×8</td><td>High while stubs are generated this way</td><td>Syscall-heavy tools and obfuscators</td></tr>
-            <tr><td><code>pikabot_uac_prompt_bypass_strings</code></td><td>Well-known string pair</td><td>High — the bypass depends on the name</td><td>Security tooling and red-team kits</td></tr>
-            <tr><td><code>pikabot_loader_error_strings</code></td><td>String set (2+)</td><td>Low — builders rewrite messages</td><td>Unlikely on its own; a supporting hit</td></tr>
-            <tr><td><code>loader_anti_debug_import_set</code></td><td>Import trio</td><td>Medium — checks are common</td><td>Crash reporters and protected apps</td></tr>
+            <tr><td><code>pikabot_uac_prompt_bypass_strings</code></td><td>Well-known string pair</td><td>High - the bypass depends on the name</td><td>Security tooling and red-team kits</td></tr>
+            <tr><td><code>pikabot_loader_error_strings</code></td><td>String set (2+)</td><td>Low - builders rewrite messages</td><td>Unlikely on its own; a supporting hit</td></tr>
+            <tr><td><code>loader_anti_debug_import_set</code></td><td>Import trio</td><td>Medium - checks are common</td><td>Crash reporters and protected apps</td></tr>
           </tbody>
         </table>
         </div>
 
-        <p>The high-confidence rules are the ones anchored in function rather than phrasing: the PDB path, the scheduled-task grammar, the WinHTTP sequence, the UAC bypass strings. A loader that stops doing one of those things is a loader that no longer persists, talks to its C2 or elevates — so the author will keep them. That is why they earn <code>high</code> confidence.</p>
+        <p>The high-confidence rules are the ones anchored in function rather than phrasing: the PDB path, the scheduled-task grammar, the WinHTTP sequence, the UAC bypass strings. A loader that stops doing one of those things is a loader that no longer persists, talks to its C2 or elevates - so the author will keep them. That is why they earn <code>high</code> confidence.</p>
 
-        <p>The <code>low</code> rules are not useless. They are <em>context</em>. <code>loader_peb_walk_x64</code> on its own will hit honest software; paired with a PDB hit, a WinHTTP import set or a persistence string it turns a maybe into a yes. Rule scoring across a corpus is what makes low-confidence anchors pay off — a single low hit is a queue item, three low rules firing on the same file is a detection.</p>
+        <p>The <code>low</code> rules are not useless. They are <em>context</em>. <code>loader_peb_walk_x64</code> on its own will hit honest software; paired with a PDB hit, a WinHTTP import set or a persistence string it turns a maybe into a yes. Rule scoring across a corpus is what makes low-confidence anchors pay off - a single low hit is a queue item, three low rules firing on the same file is a detection.</p>
 
         <h2>Testing, not guessing</h2>
 
-        <p>Every rule was compiled and run against synthetic samples before it went into the file: a minimal PE builder that emits a valid DOS/PE header, section table and optional header, with import descriptors written into the import directory and strings dropped into a data section. Positive samples prove the condition can actually fire and that the encoding matches (ASCII vs wide, case folding, regex separators). Negative samples — an empty file, a bare <code>MZ</code>, a PE with unrelated imports — prove nothing fires on junk. That is the same approach <code>tools/validate_rules.py</code> uses in the repo, and it is the cheapest insurance against the two silent failure modes: a rule that can never match because of a typo in a hex string, and a condition that fires on everything because a common string slipped in.</p>
+        <p>Every rule was compiled and run against synthetic samples before it went into the file: a minimal PE builder that emits a valid DOS/PE header, section table and optional header, with import descriptors written into the import directory and strings dropped into a data section. Positive samples prove the condition can actually fire and that the encoding matches (ASCII vs wide, case folding, regex separators). Negative samples - an empty file, a bare <code>MZ</code>, a PE with unrelated imports - prove nothing fires on junk. That is the same approach <code>tools/validate_rules.py</code> uses in the repo, and it is the cheapest insurance against the two silent failure modes: a rule that can never match because of a typo in a hex string, and a condition that fires on everything because a common string slipped in.</p>
 
-        <p>The synthetic tests prove structure, not quality. Before these go anywhere near blocking, run them against a known-good corpus — <code>C:\Windows\System32</code>, <code>Program Files</code> — and look at what fires. Expect <code>loader_peb_walk_x64</code> and <code>loader_anti_debug_import_set</code> to hit a handful of legitimate binaries; that is the metadata doing its job, and the fix is to keep them out of the blocking set rather than to delete them.</p>
+        <p>The synthetic tests prove structure, not quality. Before these go anywhere near blocking, run them against a known-good corpus - <code>C:\Windows\System32</code>, <code>Program Files</code> - and look at what fires. Expect <code>loader_peb_walk_x64</code> and <code>loader_anti_debug_import_set</code> to hit a handful of legitimate binaries; that is the metadata doing its job, and the fix is to keep them out of the blocking set rather than to delete them.</p>
 
         <h2>The limits, stated plainly</h2>
 
-        <p>The rules share one blind spot: strings and imports that the loader resolves dynamically are invisible to static YARA. The Pikabot build already resolves part of its API set by hash — the ROR13 and FNV constants that the <code>loaders.yar</code> rules in the repo cover are one way to catch that side of the same chain. A build that encrypts its command lines with a per-sample key will evade the persistence and UAC rules entirely; the import and syscall rules will survive longer, because they describe code the loader needs to run.</p>
+        <p>The rules share one blind spot: strings and imports that the loader resolves dynamically are invisible to static YARA. The Pikabot build already resolves part of its API set by hash - the ROR13 and FNV constants that the <code>loaders.yar</code> rules in the repo cover are one way to catch that side of the same chain. A build that encrypts its command lines with a per-sample key will evade the persistence and UAC rules entirely; the import and syscall rules will survive longer, because they describe code the loader needs to run.</p>
 
         <p>The other limit is scope. These twelve describe one loader at one point in time. They are written as a set so that a cluster of hits carries weight; any single one of them, especially the <code>low</code> ones, is a lead rather than a verdict. Every rule's <code>limits</code> field says this in its own words, so the analyst who reads the alert tomorrow gets the same caveat I would give in a message.</p>
 
@@ -348,7 +348,7 @@ rule loader_anti_debug_import_set : loader
       </div>
 
       <footer class="post-footer">
-        <p>Adrien Vasseur — reverse engineer &amp; malware analyst, Lyon. <a href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a> · <a href="https://infosec.exchange/@avsr">@avsr@infosec.exchange</a></p>
+        <p>Adrien Vasseur - reverse engineer &amp; malware analyst, Lyon. <a href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a> · <a href="https://infosec.exchange/@avsr">@avsr@infosec.exchange</a></p>
         <p>Rules and validator: <a href="https://github.com/avsr-dev/yara-rules">github.com/avsr-dev/yara-rules</a>. Rules compile on yara-python 4.5.4; positive and negative self-tests were run against synthetic PE samples.</p>
       </footer>
     </article>
@@ -367,7 +367,7 @@ rule loader_anti_debug_import_set : loader
 
   <footer class="site-footer">
     <div class="wrap footer-inner">
-      <p>Adrien Vasseur — reverse engineer &amp; malware analyst, Lyon.</p>
+      <p>Adrien Vasseur - reverse engineer &amp; malware analyst, Lyon.</p>
       <p><a href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a> · <a href="https://github.com/avsr-dev" rel="me">github.com/avsr-dev</a> · <a href="https://infosec.exchange/@avsr" rel="me">@avsr@infosec.exchange</a> · <a href="/feed.xml">RSS</a></p>
     </div>
   </footer>

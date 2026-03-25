@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>From a squeaky driver to a terminated process: tracing a BYOVD attempt — avsr.dev</title>
+  <title>From a squeaky driver to a terminated process: tracing a BYOVD attempt - avsr.dev</title>
   <meta name="description" content="A valid 2012 signature and nothing worth flagging. How a loader used an old signed driver to strip a process's protection, and how to trace it from the service key to the IOCTL that did the killing.">
   <link rel="canonical" href="https://avsr.dev/writing/from-a-squeaky-driver-to-a-terminated-process.html">
   <meta name="theme-color" content="#0a0d11">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="alternate" type="application/rss+xml" title="avsr.dev — writing" href="/feed.xml">
+  <link rel="alternate" type="application/rss+xml" title="avsr.dev - writing" href="/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:title" content="From a squeaky driver to a terminated process: tracing a BYOVD attempt">
   <meta property="og:description" content="How a loader used an old signed driver to strip a process's protection, and how to trace it from the service key to the IOCTL that did the killing.">
@@ -39,14 +39,14 @@
       <p class="post-meta">Adrien Vasseur · approx. 12 min read · <a href="https://github.com/avsr-dev/yara-rules">yara-rules</a></p>
 
       <div class="prose">
-        <p>The alert came from an endpoint that went quiet halfway through an incident: an agent stopped reporting, the process was gone, no crash dump, no Windows Error Reporting entry. A process that disappears cleanly without crashing is either a legitimate uninstall or a <code>TerminateProcess</code> from something with enough privilege — and if the process is protected, something in the kernel had to help. This one was the second kind.</p>
+        <p>The alert came from an endpoint that went quiet halfway through an incident: an agent stopped reporting, the process was gone, no crash dump, no Windows Error Reporting entry. A process that disappears cleanly without crashing is either a legitimate uninstall or a <code>TerminateProcess</code> from something with enough privilege - and if the process is protected, something in the kernel had to help. This one was the second kind.</p>
 
         <p>The box was a Windows 11 workstation on an isolated segment. The only inbound vector that week was a phishing wave with a PowerShell stager inside an HTA, which dropped a loader under <code>%ProgramData%</code> and created a service. That loader is the thing worth reading, and it uses the oldest trick in the anti-EDR book: bring your own vulnerable driver.</p>
 
         <h2>The chain, in four steps</h2>
 
         <ol>
-          <li><strong>Drop the driver.</strong> The loader writes <code>RTCore64.sys</code> to <code>C:\Windows\System32\Drivers\</code>. The driver is a real, validly signed MSI Afterburner component from 2012 — the kind Microsoft now ships on the vulnerable-driver blocklist — and it is not flagged by signature checks because the signature is genuine.</li>
+          <li><strong>Drop the driver.</strong> The loader writes <code>RTCore64.sys</code> to <code>C:\Windows\System32\Drivers\</code>. The driver is a real, validly signed MSI Afterburner component from 2012 - the kind Microsoft now ships on the vulnerable-driver blocklist - and it is not flagged by signature checks because the signature is genuine.</li>
           <li><strong>Install and start it as a service.</strong> <code>HKLM\SYSTEM\CurrentControlSet\Services\RTCore64</code>, <code>ImagePath</code> pointing at the dropped file, <code>Type = 1</code> (kernel driver), <code>Start = 3</code> (demand). Created with <code>CreateServiceW</code> / <code>StartServiceW</code>, or via <code>sc create</code> if the loader is lazy.</li>
           <li><strong>Open the device and ask the kernel to patch.</strong> The driver creates <code>\Device\RTCore64</code> with a symlink under <code>DosDevices</code>. The loader opens it with <code>CreateFileW</code> and sends a device control whose code is <code>0x80002048</code>. The driver's handler takes an <code>Offset</code> and a <code>Value</code> in the input buffer, maps the target through <code>MmMapIoSpace</code> or writes directly, and returns. That is an arbitrary kernel write primitive on a silver platter.</li>
           <li><strong>Kill the protected process.</strong> With the primitive, the loader clears the process's protection flag in its <code>EPROCESS</code> (or simply patches the kill path it needs), then calls <code>TerminateProcess</code> on the endpoint agent. The agent does not get a say; the kill comes from the loader's own token, not the driver.</li>
@@ -62,19 +62,19 @@
         <table>
           <thead><tr><th>Source</th><th>Event / key</th><th>What was in it</th></tr></thead>
           <tbody>
-            <tr><td>Sysmon</td><td>ID 11 — FileCreate</td><td><code>C:\Windows\System32\Drivers\RTCore64.sys</code>, created by <code>loader.exe</code> (a child of <code>powershell.exe</code>)</td></tr>
-            <tr><td>System</td><td>ID 7045 — Service installed</td><td>Service name <code>RTCore64</code>, start type demand, service type kernel driver</td></tr>
-            <tr><td>Sysmon</td><td>ID 6 — Driver loaded</td><td>Image loaded <code>\SystemRoot\System32\Drivers\RTCore64.sys</code>, signature: MSI, timestamp 2012, hash matching the known vulnerable driver</td></tr>
-            <tr><td>Sysmon</td><td>ID 13 — Registry set</td><td><code>HKLM\SYSTEM\CurrentControlSet\Services\RTCore64\ImagePath</code> = <code>\SystemRoot\System32\Drivers\RTCore64.sys</code></td></tr>
-            <tr><td>Sysmon</td><td>ID 10 — ProcessAccess</td><td>Source <code>loader.exe</code>, target the endpoint agent, granted access includes <code>0x1FFFFF</code> — enough to terminate</td></tr>
-            <tr><td>Sysmon</td><td>ID 5 — Process terminated</td><td>Endpoint agent terminates within a second of the process access event, no <code>ProcessExit</code> from its own parent</td></tr>
+            <tr><td>Sysmon</td><td>ID 11 - FileCreate</td><td><code>C:\Windows\System32\Drivers\RTCore64.sys</code>, created by <code>loader.exe</code> (a child of <code>powershell.exe</code>)</td></tr>
+            <tr><td>System</td><td>ID 7045 - Service installed</td><td>Service name <code>RTCore64</code>, start type demand, service type kernel driver</td></tr>
+            <tr><td>Sysmon</td><td>ID 6 - Driver loaded</td><td>Image loaded <code>\SystemRoot\System32\Drivers\RTCore64.sys</code>, signature: MSI, timestamp 2012, hash matching the known vulnerable driver</td></tr>
+            <tr><td>Sysmon</td><td>ID 13 - Registry set</td><td><code>HKLM\SYSTEM\CurrentControlSet\Services\RTCore64\ImagePath</code> = <code>\SystemRoot\System32\Drivers\RTCore64.sys</code></td></tr>
+            <tr><td>Sysmon</td><td>ID 10 - ProcessAccess</td><td>Source <code>loader.exe</code>, target the endpoint agent, granted access includes <code>0x1FFFFF</code> - enough to terminate</td></tr>
+            <tr><td>Sysmon</td><td>ID 5 - Process terminated</td><td>Endpoint agent terminates within a second of the process access event, no <code>ProcessExit</code> from its own parent</td></tr>
           </tbody>
         </table>
         </div>
 
         <p>Two things are worth calling out. First, the 7045 service-install event and the Sysmon 6 driver-load event are both easy to ship to a SIEM and both get ignored because a managed device fleet installs legitimate drivers all the time. The discriminator is the <em>pair</em>: a kernel-driver service whose image lands under <code>System32\Drivers</code> minutes after an Office/HTA chain, followed by a process-access event on the EDR's own process. That sequence is almost never benign.</p>
 
-        <p>Second, the process-access request is the loudest signal on the host. <code>loader.exe</code> — an unsigned binary in <code>%ProgramData%</code> — asking for <code>PROCESS_TERMINATE</code> on the endpoint agent is not normal behavior under any policy. The driver call itself doesn't show up in user-mode telemetry beyond the device open; if you are going to catch the primitive before it lands, it will be at the service-creation or driver-load boundary.</p>
+        <p>Second, the process-access request is the loudest signal on the host. <code>loader.exe</code> - an unsigned binary in <code>%ProgramData%</code> - asking for <code>PROCESS_TERMINATE</code> on the endpoint agent is not normal behavior under any policy. The driver call itself doesn't show up in user-mode telemetry beyond the device open; if you are going to catch the primitive before it lands, it will be at the service-creation or driver-load boundary.</p>
 
         <h2>The loader's IOCTL call</h2>
 
@@ -91,7 +91,7 @@ struct {
 DeviceIoControl(dev, 0x80002048, &amp;request, sizeof(request),
                 NULL, 0, &amp;returned, NULL);</code></pre>
 
-        <p>That one call is the entire vulnerability: the driver trusts the caller's <code>Offset</code>. Everything else — which field of <code>EPROCESS</code> to clear, whether to patch <code>PspTerminateProcess</code> or drop the process's <code>PsProtectedSigner</code> bits — is the loader's business and changes from sample to sample. The device name and the IOCTL code do not: they are baked into <code>RTCore64.sys</code>, which is why a YARA rule and an EDR sensor can both look for them.</p>
+        <p>That one call is the entire vulnerability: the driver trusts the caller's <code>Offset</code>. Everything else - which field of <code>EPROCESS</code> to clear, whether to patch <code>PspTerminateProcess</code> or drop the process's <code>PsProtectedSigner</code> bits - is the loader's business and changes from sample to sample. The device name and the IOCTL code do not: they are baked into <code>RTCore64.sys</code>, which is why a YARA rule and an EDR sensor can both look for them.</p>
 
         <h2>Detecting it</h2>
 
@@ -131,17 +131,17 @@ rule byovd_rtcore64_dropper
         )
 }</code></pre>
 
-        <p>It is not a family rule — plenty of security tooling and game tweakers touch Afterburner drivers — but combined with a service-install event from a non-Program Files path it is enough to open a ticket. The heavier half of the defense is not YARA at all: enable Microsoft's vulnerable-driver blocklist (and HVCI where the fleet allows it), ship Sysmon event 6 with signature and hash fields, and alert on kernel-driver service installs from temporary directories.</p>
+        <p>It is not a family rule - plenty of security tooling and game tweakers touch Afterburner drivers - but combined with a service-install event from a non-Program Files path it is enough to open a ticket. The heavier half of the defense is not YARA at all: enable Microsoft's vulnerable-driver blocklist (and HVCI where the fleet allows it), ship Sysmon event 6 with signature and hash fields, and alert on kernel-driver service installs from temporary directories.</p>
 
         <h2>Cleanup and aftermath</h2>
 
         <p>The endpoint agent was reinstalled and the box reimaged; the driver service was deleted (<code>sc delete RTCore64</code>) and the dropped files removed during IR, long after the damage. The incident write-up is short: one host, no lateral movement, no exfiltration. The interesting outcome is the detection gap: the 7045 event was collected but not alerted, and the Sysmon 6 event was not configured at all. Both were fixed the following week.</p>
 
-        <p>The borrower of the driver was a commodity loader; the technique is not. The same four steps — drop, service, device, IOCTL — show up with other signed drivers whenever a new one hits the blocklist. The driver changes; the shape of the telemetry remains the same. That is what the rule and the SIEM pair are built around, and that is the part worth remembering.</p>
+        <p>The borrower of the driver was a commodity loader; the technique is not. The same four steps - drop, service, device, IOCTL - show up with other signed drivers whenever a new one hits the blocklist. The driver changes; the shape of the telemetry remains the same. That is what the rule and the SIEM pair are built around, and that is the part worth remembering.</p>
       </div>
 
       <footer class="post-footer">
-        <p>Adrien Vasseur — reverse engineer &amp; malware analyst, Lyon. <a href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a> · <a href="https://infosec.exchange/@avsr">@avsr@infosec.exchange</a></p>
+        <p>Adrien Vasseur - reverse engineer &amp; malware analyst, Lyon. <a href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a> · <a href="https://infosec.exchange/@avsr">@avsr@infosec.exchange</a></p>
         <p>Rules: <a href="https://github.com/avsr-dev/yara-rules">github.com/avsr-dev/yara-rules</a>. Triage before opening: <a href="https://github.com/avsr-dev/coldpage">coldpage</a>.</p>
       </footer>
     </article>
@@ -157,7 +157,7 @@ rule byovd_rtcore64_dropper
 
   <footer class="site-footer">
     <div class="wrap footer-inner">
-      <p>Adrien Vasseur — reverse engineer &amp; malware analyst, Lyon.</p>
+      <p>Adrien Vasseur - reverse engineer &amp; malware analyst, Lyon.</p>
       <p><a href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a> · <a href="https://github.com/avsr-dev" rel="me">github.com/avsr-dev</a> · <a href="https://infosec.exchange/@avsr" rel="me">@avsr@infosec.exchange</a> · <a href="/feed.xml">RSS</a></p>
     </div>
   </footer>

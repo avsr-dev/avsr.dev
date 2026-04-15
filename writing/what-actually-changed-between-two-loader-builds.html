@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>What actually changed between two loader builds - avsr.dev</title>
+  <meta name="description" content="Two samples, one loader family. Why file hashes say nothing about what changed, what imphash and Jaccard similarity can tell you, and how to read a pe2yara diff without fooling yourself.">
+  <link rel="canonical" href="https://avsr.dev/writing/what-actually-changed-between-two-loader-builds.html">
+  <meta name="theme-color" content="#e8eaed" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#23272e" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="alternate" type="application/rss+xml" title="avsr.dev - writing" href="/feed.xml">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="What actually changed between two loader builds">
+  <meta property="og:description" content="Two samples, one loader family. Why file hashes say nothing about what changed, what imphash and Jaccard similarity can tell you, and how to read a pe2yara diff without fooling yourself.">
+  <meta property="og:url" content="https://avsr.dev/writing/what-actually-changed-between-two-loader-builds.html">
+  <meta property="og:site_name" content="avsr.dev">
+  <meta property="article:published_time" content="2026-04-15">
+  <link rel="preload" href="/assets/fonts/plex-sans-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script type="module" src="/assets/post.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap row">
+      <a class="brand" href="/">Adrien Vasseur</a>
+      <nav class="main" aria-label="Primary">
+        <a href="/writing/" aria-current="page">Writing</a>
+        <a href="/about.html">About</a>
+        <a href="https://github.com/avsr-dev" rel="me">GitHub</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="wrap">
+    <article class="post">
+      <header class="post-head">
+        <h1>What actually changed between two loader builds</h1>
+        <p>A loader shows up again three weeks later with a new hash and a new C2 URL. The question is never whether the files differ, it is what differs and whether the difference matters. A few years of comparing builds by hand teaches you which comparisons survive a rebuild and which only look like signal.</p>
+      </header>
+
+      <aside class="post-side">
+        <p class="post-meta"><time datetime="2026-04-15">2026-04-15</time><br>10 min read</p>
+        <details class="toc">
+          <summary>Contents</summary>
+          <ol>
+            <li><a href="#hashes-answer-the-wrong-question">Hashes answer the wrong question</a></li>
+            <li><a href="#the-imphash-and-its-blind-spots">The imphash and its blind spots</a></li>
+            <li><a href="#jaccard-similarity-over-features">Jaccard similarity over features</a></li>
+            <li><a href="#the-string-filter-is-not-optional">The string filter is not optional</a></li>
+            <li><a href="#reading-a-diff">Reading a diff</a></li>
+            <li><a href="#from-deltas-to-yara">From deltas to YARA</a></li>
+            <li><a href="#where-the-comparison-stops">Where the comparison stops</a></li>
+          </ol>
+        </details>
+      </aside>
+
+      <div class="prose">
+        <p>The first sample arrived in February, a 184 KB loader that resolved its imports through a small hash table and dropped a second stage from a resource. The second arrived in March, 186 KB, same shape, same resource directory, same three lines of setup in <code>WinMain</code>. Their SHA-256 hashes share nothing. That is the entire point of a hash: if one byte changes, the digest changes, and it tells you nothing else.</p>
+
+        <p>When I want to know whether two samples belong to the same build lineage, I run <code>pe2yara diff</code>. It parses both PEs, compares their imports, strings and section names, and prints what is shared and what is exclusive. The useful part is not the verdict, there is no verdict, it is the list of differences and the numbers that frame them.</p>
+
+        <h2 id="hashes-answer-the-wrong-question">Hashes answer the wrong question</h2>
+
+        <p>A single file hash answers "have I seen this exact file before". For triage that is enough to deduplicate, and for blocking it is enough to add an IoC. It cannot answer "did the loader change its C2" or "did they add a persistence mechanism" or "is this a rebuild or a different operation". Those are content questions, and content is what a diff compares.</p>
+
+        <p>The second thing hashes hide is how little has to change. A URL edit moves bytes, changes the PE checksum, changes the overlay size, changes the section timestamps if the toolchain rewrites them, and changes every hash downstream. The sample looks brand new to a hash-based pipeline and identical to a human reading the strings. The diff makes that split explicit.</p>
+
+        <h2 id="the-imphash-and-its-blind-spots">The imphash and its blind spots</h2>
+
+        <p>The import hash is the first comparison I look at, because it is cheap and it captures the linker's view of the import table. <code>pe2yara</code> computes it the usual way: take each imported DLL in lowercase, sort the functions within it, flatten everything into an ordered list of <code>dll.function</code> entries, and MD5 that string. The same import table always yields the same imphash, regardless of how the file is otherwise laid out.</p>
+
+        <p>That stability is also its weakness. If a loader swaps its C2 URL, changes a mutex name, or replaces a dropped file, the import table can stay byte-for-byte identical and the imphash will say <code>equal</code>. The diff will print:</p>
+
+<pre data-lang="text"><code>left   old.exe (9b1d2c3e4f5a6b7c)
+right  new.exe (4e7f8a9b0c1d2e3f)
+size   +2048 bytes
+imphash equal
+similarity 0.913</code></pre>
+
+        <p>An equal imphash with a changed body is not a contradiction, it is a useful fact. It says the toolchain and the API surface did not move, so whatever changed is in the data the loader carries. Conversely, an imphash that differs does not prove a different family: adding one call to <code>CreateRemoteThread</code> or linking an extra library flips it completely. I read the imphash as a toolchain fingerprint, not a family identifier.</p>
+
+        <h2 id="jaccard-similarity-over-features">Jaccard similarity over features</h2>
+
+        <p>The similarity number comes from the same feature set <code>cluster</code> uses. Each sample becomes a set of tokens: <code>imp:dll!function</code> for every import, <code>sec:name</code> for every section, and <code>str:&lt;lowercased&gt;</code> for every extracted string of six characters or more that is not structural. Jaccard similarity is the size of the intersection divided by the size of the union. A score of 1.0 means identical feature sets, 0.0 means nothing shared.</p>
+
+        <p>This is why the score reacts to things the imphash ignores. A new C2 URL is a new string token, so the string side of the union grows and the score drops a little. A new import adds an <code>imp:</code> token. A rebuilt section table changes names and possibly drops sections. When I compare a loader against itself with one string altered, I expect a number in the high 0.9s; when I compare unrelated loaders, I expect a number below 0.3, mostly from shared CRT imports and boilerplate strings.</p>
+
+        <p>Single-linkage clustering in the same tool uses a threshold of 0.55 by default. That is a starting point for grouping a folder, not a hard boundary. Two builds of the same family that both gained an asymmetric amount of new content can land under it; two unrelated loaders that both link the same runtime can land close to each other. Treat the score as a rank, not a decision.</p>
+
+        <h2 id="the-string-filter-is-not-optional">The string filter is not optional</h2>
+
+        <p>There is a trap here that flatters the numbers if you do not know about it. Raw string extraction does not only return URLs, mutex names and messages. It also returns section names such as <code>.text</code> and <code>.rdata</code>, DLL names such as <code>kernel32.dll</code>, the same names without the extension, and every imported function name, because the linker stores those strings verbatim in the import directory.</p>
+
+        <p>If those stayed in the string set, two loaders with the same imports would appear far more similar than they are: the shared boilerplate from the runtime and the import names alone could be dozens of tokens. <code>pe2yara</code> removes them before comparing. Section names, DLL names with and without <code>.dll</code>, and imported function names are stripped from the raw string list, and all strings are lowercased so casing differences do not create phantom deltas.</p>
+
+        <p>This is also why the similarity printed by <code>diff</code> can differ slightly from what you would get by eye from the raw strings: the string sets in the report are the filtered ones. When a sample imports something new, the function name appears in <code>imports only in right</code>, not in <code>strings only in right</code>, which keeps the two delta lists from double-counting the same change.</p>
+
+        <h2 id="reading-a-diff">Reading a diff</h2>
+
+        <p>The output is ordered so the cheap structural facts come first: the two paths with the first 16 hex characters of each SHA-256, the byte delta with its sign, whether the imphash is equal or differs, and the Jaccard similarity to three decimal places. If the hashes match, the tool prints <code>identical: yes</code> and stops.</p>
+
+        <p>After that come per-category lists: shared strings, strings only in the left sample, strings only in the right sample, shared imports, imports only in the left, imports only in the right, and any section names exclusive to either side. Each list is capped by <code>--limit</code>, twenty entries by default, with <code>... and N more</code> appended when the list is longer. The cap is display only, the counts in the headers are the real sizes. For machine work, <code>--json</code> returns the full data, including every string and import, the two SHA-256 digests, the two imphashes, the size delta and the similarity.</p>
+
+        <p>My reading order is: imphash first, then sections, then imports only in right, then strings only in right. Section changes usually mean a new packer, a new compiler setting, or a new stage baked in. New imports point at new capability, a persistence API, a crypto API, a network stack that was not there before. New strings are the day-to-day churn: URLs, paths, mutexes, error messages. The left-only lists matter as much, because a loader that stopped importing <code>WinHttpOpen</code> and started importing <code>InternetOpenA</code> tells me the operator switched network stacks, and a dropped URL might mean a retired endpoint.</p>
+
+        <h2 id="from-deltas-to-yara">From deltas to YARA</h2>
+
+        <p>The right-only strings are candidates for a rule, but not all of them. Boilerplate, generic error text and paths under <code>C:\Windows\System32</code> are noise. The interesting ones are specific: the new C2 path and its query string, a mutex with a campaign prefix, a registry key under <code>Software\Microsoft\Windows\CurrentVersion\Run</code>, a user-agent built from a version string. A rule built from two or three of those, plus the structural gate that <code>pe2yara rule</code> already emits, is narrow and readable.</p>
+
+        <p><code>pe2yara rule new.exe</code> gives a starting point: <code>uint16(0) == 0x5A4D</code>, <code>pe.is_pe</code>, a <code>filesize</code> cap, a section count, ranked strings written as <code>$sN</code> with <code>ascii wide</code>, and suspicious imports as <code>pe.imports(...)</code> clauses. For a diff, I usually take the right-only strings that I recognize as campaign-specific and drop the auto-selected ones I do not trust. If the loader changed only its URL, that single new string plus the shared section count and one import is often the whole rule.</p>
+
+        <h2 id="where-the-comparison-stops">Where the comparison stops</h2>
+
+        <p>The comparison is only as good as the parser. Both samples have to be readable PEs with a valid import directory; a packed loader whose imports are resolved at runtime will show almost no imports, and its string lists will be whatever survived packing, which is often nothing useful. Encrypted strings are invisible to both extraction passes. Two builds compiled with different linker versions pick up different timestamps, different Rich header entries and different padding, which moves the byte delta and perturbs similarity without saying anything about the operator.</p>
+
+        <p>What the diff gives me is a defensible statement about the file contents: these strings are shared, these imports are new, this is the size delta, this is the imphash verdict. What it does not give me is intent, and I try not to read intent into a list of strings. When the two samples are worth the time, the next step is a rule from the right-only strings and a note of the similarity so the next build can be compared against both.</p>
+      </div>
+
+      <footer class="post-end">
+        <p>Generate rules and diffs with <a href="https://github.com/avsr-dev/pe2yara">pe2yara</a>. Triage before opening: <a href="https://github.com/avsr-dev/coldpage">coldpage</a>.</p>
+        <nav class="post-nav" aria-label="More posts">
+          <div><span>Previous post</span><a href="/writing/from-a-squeaky-driver-to-a-terminated-process.html">From a squeaky driver to a terminated process: tracing a BYOVD attempt</a></div>
+          <div><span>Next post</span><a href="/writing/reading-a-dumped-api-hash-table-backwards.html">Reading a dumped API hash table backwards</a></div>
+        </nav>
+      </footer>
+    </article>
+  </main>
+
+  <footer class="site-footer" id="contact">
+    <div class="wrap row">
+      <div class="label"><h2>Contact</h2></div>
+      <div class="main">
+        <a class="mail" href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a>
+        <p>Email is best, in English or French.</p>
+        <ul>
+          <li><a href="https://github.com/avsr-dev" rel="me">github.com/avsr-dev</a></li>
+          <li><a href="https://infosec.exchange/@avsr" rel="me">@avsr@infosec.exchange</a></li>
+          <li><a href="https://linkedin.com/in/adrien-vasseur-re" rel="me">LinkedIn</a></li>
+        </ul>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

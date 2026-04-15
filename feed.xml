@@ -6,10 +6,22 @@
     <atom:link href="https://avsr.dev/feed.xml" rel="self" type="application/rss+xml"/>
     <description>Malware analysis notes by Adrien Vasseur (avsr): loaders, hashed imports, StealC, BYOVD and YARA rules.</description>
     <language>en</language>
-    <lastBuildDate>Thu, 19 Mar 2026 09:30:00 +0100</lastBuildDate>
+    <lastBuildDate>Wed, 15 Apr 2026 09:30:00 +0200</lastBuildDate>
     <generator>hand-written</generator>
     <managingEditor>adrien.avsr.dev@gmail.com (Adrien Vasseur)</managingEditor>
     <webMaster>adrien.avsr.dev@gmail.com (Adrien Vasseur)</webMaster>
+
+    <item>
+      <title>What actually changed between two loader builds</title>
+      <link>https://avsr.dev/writing/what-actually-changed-between-two-loader-builds.html</link>
+      <guid isPermaLink="true">https://avsr.dev/writing/what-actually-changed-between-two-loader-builds.html</guid>
+      <pubDate>Wed, 15 Apr 2026 09:30:00 +0200</pubDate>
+      <dc:creator>Adrien Vasseur</dc:creator>
+      <category>pe2yara</category>
+      <category>loaders</category>
+      <category>diff</category>
+      <description>Two samples, one loader family. Why file hashes say nothing about what changed, what imphash and Jaccard similarity can tell you, and how to read a pe2yara diff without fooling yourself.</description>
+    </item>
 
     <item>
       <title>From a squeaky driver to a terminated process: tracing a BYOVD attempt</title>

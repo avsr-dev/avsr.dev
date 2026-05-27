@@ -6,10 +6,22 @@
     <atom:link href="https://avsr.dev/feed.xml" rel="self" type="application/rss+xml"/>
     <description>Malware analysis notes by Adrien Vasseur (avsr): loaders, hashed imports, StealC, BYOVD and YARA rules.</description>
     <language>en</language>
-    <lastBuildDate>Wed, 15 Apr 2026 09:30:00 +0200</lastBuildDate>
+    <lastBuildDate>Wed, 27 May 2026 09:30:00 +0200</lastBuildDate>
     <generator>hand-written</generator>
     <managingEditor>adrien.avsr.dev@gmail.com (Adrien Vasseur)</managingEditor>
     <webMaster>adrien.avsr.dev@gmail.com (Adrien Vasseur)</webMaster>
+
+    <item>
+      <title>Reading a dumped API hash table backwards</title>
+      <link>https://avsr.dev/writing/reading-a-dumped-api-hash-table-backwards.html</link>
+      <guid isPermaLink="true">https://avsr.dev/writing/reading-a-dumped-api-hash-table-backwards.html</guid>
+      <pubDate>Wed, 27 May 2026 09:30:00 +0200</pubDate>
+      <dc:creator>Adrien Vasseur</dc:creator>
+      <category>loaderlens</category>
+      <category>hashes</category>
+      <category>windows</category>
+      <description>A data section full of 32-bit constants and no xrefs yet. How loaderlens turns dumped API hashes back into names, which assumptions to check, and where the lookup stops.</description>
+    </item>
 
     <item>
       <title>What actually changed between two loader builds</title>

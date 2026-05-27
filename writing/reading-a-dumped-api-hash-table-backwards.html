@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reading a dumped API hash table backwards - avsr.dev</title>
+  <meta name="description" content="A data section full of 32-bit constants and no xrefs yet. How loaderlens turns dumped API hashes back into names, which assumptions to check, and where the lookup stops.">
+  <link rel="canonical" href="https://avsr.dev/writing/reading-a-dumped-api-hash-table-backwards.html">
+  <meta name="theme-color" content="#e8eaed" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#23272e" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="alternate" type="application/rss+xml" title="avsr.dev - writing" href="/feed.xml">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Reading a dumped API hash table backwards">
+  <meta property="og:description" content="A data section full of 32-bit constants and no xrefs yet. How loaderlens turns dumped API hashes back into names, which assumptions to check, and where the lookup stops.">
+  <meta property="og:url" content="https://avsr.dev/writing/reading-a-dumped-api-hash-table-backwards.html">
+  <meta property="og:site_name" content="avsr.dev">
+  <meta property="article:published_time" content="2026-05-27">
+  <link rel="preload" href="/assets/fonts/plex-sans-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script type="module" src="/assets/post.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap row">
+      <a class="brand" href="/">Adrien Vasseur</a>
+      <nav class="main" aria-label="Primary">
+        <a href="/writing/" aria-current="page">Writing</a>
+        <a href="/about.html">About</a>
+        <a href="https://github.com/avsr-dev" rel="me">GitHub</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="wrap">
+    <article class="post">
+      <header class="post-head">
+        <h1>Reading a dumped API hash table backwards</h1>
+        <p>A memory dump lands on the desk with a few hundred aligned dwords and no code crosses referencing them yet. If the loader resolved its imports by hash, the names are recoverable. The work is deciding which hash, which alignment, and how much to trust the answer.</p>
+      </header>
+
+      <aside class="post-side">
+        <p class="post-meta"><time datetime="2026-05-27">2026-05-27</time><br>9 min read</p>
+        <details class="toc">
+          <summary>Contents</summary>
+          <ol>
+            <li><a href="#why-hashes-at-all">Why hashes at all</a></li>
+            <li><a href="#six-algorithms-one-table">Six algorithms, one table</a></li>
+            <li><a href="#scanning-a-raw-blob">Scanning a raw blob</a></li>
+            <li><a href="#collisions-and-the-wordlist">Collisions and the wordlist</a></li>
+            <li><a href="#immediates-in-code">Immediates in code</a></li>
+            <li><a href="#what-the-tool-cannot-tell-you">What the tool cannot tell you</a></li>
+          </ol>
+        </details>
+      </aside>
+
+      <div class="prose">
+        <p>The dump came from a loader that was already gone by the time the process was frozen. What remained was a little over 6 KB of read-write data with the look of a table: dwords on a 4-byte boundary, values scattered across the full 32-bit range, no pointers in sight. Around it, strings and a few API names, but nothing that mapped directly onto the numbers. In a loader that hides its imports, that pattern is usually a hash table, and the only way forward is to guess the hash function and check.</p>
+
+        <h2 id="why-hashes-at-all">Why hashes at all</h2>
+
+        <p>The import table is the easiest thing to read in a PE. Every analyst, every sandbox and every endpoint sensor can enumerate it, and the names themselves are signatures: a loader that plainly imports <code>VirtualAllocEx</code>, <code>WriteProcessMemory</code> and <code>CreateRemoteThread</code> is not subtle. Hashing the names moves that list out of the import directory and into the data section, where it looks like random numbers until the loader resolves each one through <code>GetProcAddress</code> at runtime. It does not stop a determined analyst, nothing does, but it defeats the first automated pass and it makes static rule writing harder.</p>
+
+        <p>Loaders rarely invent a new hash. They copy one of a handful of stock functions from old shellcode, public loaders or each other, sometimes only slightly modified. That is what makes a reverse lookup practical: build a table of candidate function names, hash each name with each stock algorithm, and compare the values in the dump against the table.</p>
+
+        <h2 id="six-algorithms-one-table">Six algorithms, one table</h2>
+
+        <p><code>loaderlens</code> carries six functions, and all six get computed for every candidate name. The formulas are short enough to keep in your head:</p>
+
+        <ul>
+          <li><strong>ror13_add</strong>: start at zero, rotate right 13 bits, add the next byte, mask to 32 bits. <code>0x91afca54</code> resolves to <code>kernel32.dll!VirtualAlloc</code> as written.</li>
+          <li><strong>fnv1a32</strong>: start at <code>0x811c9dc5</code>, XOR the byte, multiply by <code>0x01000193</code>, mask to 32 bits.</li>
+          <li><strong>fnv1a64</strong>: the same with offset <code>0xcbf29ce484222325</code> and prime <code>0x100000001b3</code>, masked to 64 bits.</li>
+          <li><strong>crc32</strong>: the zlib CRC of the name bytes, 32 bits.</li>
+          <li><strong>djb2</strong>: start at 5381, for each byte <code>h = h * 33 + byte</code>.</li>
+          <li><strong>djb2_xor</strong>: start at 5381, for each byte <code>h = (h * 33) ^ byte</code>.</li>
+        </ul>
+
+        <p>Each name is indexed twice, as written and lowercased, because most loaders fold case before hashing while some do not. The table is keyed on the hash width as well as the value, so a 32-bit constant and the low half of a 64-bit constant never collide by accident.</p>
+
+        <h2 id="scanning-a-raw-blob">Scanning a raw blob</h2>
+
+        <p>The CLI does the offline work. For a table already carved out of a dump or a section:</p>
+
+<pre data-lang="text"><code>python -m loaderlens_core --scan table.bin --bits 32</code></pre>
+
+        <p>The scanner reads the file as a sequence of little-endian words, four bytes at a time for <code>--bits 32</code> or eight for <code>--bits 64</code>, and looks each value up in the same table the plugin uses. That is the first assumption to verify. A table stored as an array of <code>uint32_t</code> is aligned to its word size, so a raw carve from the start of the array scans cleanly. A table embedded inside a config blob, a resource, or a struct with a header in front of it will be offset by a few bytes, and scanning from zero will slide past every entry. Relocate to the first dword whose bytes look like a plausible hash, or try the small offsets one at a time and see which one produces a hit rate above noise.</p>
+
+        <p>The second assumption is width. A 64-bit table scanned with <code>--bits 32</code> will produce lookups on the interleaved halves, most of which miss. If a sample uses FNV-1a 64, scan with <code>--bits 64</code>; if the constants are 32-bit but stored sign-extended in 64-bit code, the lookup side already normalizes them, but the raw scan still needs the right width.</p>
+
+        <p>Single values are just as easy to resolve by hand:</p>
+
+<pre data-lang="text"><code>python -m loaderlens_core 0xec0e4e8e 0x91afca54
+python -m loaderlens_core --name VirtualAlloc
+python -m loaderlens_core --name VirtualAlloc --algo ror13_add</code></pre>
+
+        <p>The first line prints every algorithm and spelling that matches each value. The second prints all six hashes for a name, which is useful when building a table or checking a new algorithm against the oracle. The third restricts the output to one algorithm.</p>
+
+        <h2 id="collisions-and-the-wordlist">Collisions and the wordlist</h2>
+
+        <p>A lookup does not return one best answer. It returns every match, tagged with the algorithm and the spelling variant. A 32-bit hash over a wordlist of a few thousand names has a real chance of a collision, and some algorithms collide more than others on short names. When a value resolves to both <code>LoadLibraryA</code> under ror13_add and <code>RegOpenKeyExW</code> under crc32, the tool will show both and leave the choice to you. In a table a few hundred entries long, the context decides: if the surrounding entries are DLL loaders and export resolvers, <code>LoadLibraryA</code> is the likely one. If a value only matches under an algorithm the rest of the table does not use, it is probably a coincidence.</p>
+
+        <p>The bigger limit is the wordlist. The built-in seed list covers common kernel32, ntdll, winhttp, psapi, iphlpapi and dbghelp names, but real loaders call things that are not in it: undocumented ntdll exports, forwarded exports that live in another DLL, renamed or private exports, or simply functions nobody thought to include. A table entry that misses is not proof of no match, only proof that the name was not in the list. The fix is a wordlist: one name per line, optionally in <code>dll!Name</code> form, loaded through <code>--wordlist</code> on the CLI or <code>LOADERLENS_WORDLIST</code> for the plugin. Export lists pulled from the target Windows build, or names harvested from other loaders in the family, are the usual sources.</p>
+
+        <h2 id="immediates-in-code">Immediates in code</h2>
+
+        <p>The IDA plugin is the other half. Put the cursor in a function and press Shift+L; it decodes every instruction in the function, takes the immediate operands, and resolves them against the table. Hits are written as comments on the instruction and echoed to the output window, with comments appended rather than overwritten so repeat runs stay idempotent. It is a quick way to annotate a resolver routine and the calls that follow it.</p>
+
+        <p>Two details matter when reading its output. The first is immediate width. A 64-bit instruction such as <code>mov r64, imm32</code> sign-extends the 32-bit constant when the value has its high bit set, so the register holds <code>0xffffffffXXXXXXXX</code> rather than <code>0x00000000XXXXXXXX</code>. The lookup normalizes that: if the high dword is <code>0xffffffff</code>, it also looks the low 32 bits up as a 32-bit value, and zero-extended value lookups work the same way. Without that, every hash with the top bit set would silently fail to resolve. The fix went in with 0.2.0 and it is the difference between half the table resolving and almost none of it.</p>
+
+        <p>The second is scope. The plugin only sees immediates in the current function. A hash passed as a structure field, computed in a loop from a list of bytes, or loaded from a table through a pointer is invisible to it. That is not a bug to patch, it is the boundary of a static scan of instructions, and it is why the offline blob scan exists for the tables themselves.</p>
+
+        <h2 id="what-the-tool-cannot-tell-you">What the tool cannot tell you</h2>
+
+        <p>A resolved table is a map of what a loader can call, not a map of what it called. Each value gives you a name and an offset in the dump. To turn that into behaviour you still have to follow the resolver, find where the resulting function pointers are stored, and see which entries are actually used in which path. A table with sixty names where ten are ever touched is common; the other fifty may be decoys or copied boilerplate.</p>
+
+        <p>What the reverse lookup gives you is footing. A blob of dwords becomes a list of names, the list tells you what kind of loader you are looking at, and the names that resolve to memory, process and crypto functions tell you which parts of the code are worth reading first. The misses stay on the list too, because a small cluster of unresolved entries next to a known DLL's exports is usually the wordlist talking, not a custom hash.</p>
+      </div>
+
+      <footer class="post-end">
+        <p>Resolve hashes in IDA or offline with <a href="https://github.com/avsr-dev/loaderlens">loaderlens</a>. Rules for hash tables: <a href="https://github.com/avsr-dev/yara-rules">yara-rules</a>.</p>
+        <nav class="post-nav" aria-label="More posts">
+          <div><span>Previous post</span><a href="/writing/what-actually-changed-between-two-loader-builds.html">What actually changed between two loader builds</a></div>
+          <div><span>Next post</span><a href="/writing/batch-triage-without-a-sandbox.html">Batch triage without a sandbox</a></div>
+        </nav>
+      </footer>
+    </article>
+  </main>
+
+  <footer class="site-footer" id="contact">
+    <div class="wrap row">
+      <div class="label"><h2>Contact</h2></div>
+      <div class="main">
+        <a class="mail" href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a>
+        <p>Email is best, in English or French.</p>
+        <ul>
+          <li><a href="https://github.com/avsr-dev" rel="me">github.com/avsr-dev</a></li>
+          <li><a href="https://infosec.exchange/@avsr" rel="me">@avsr@infosec.exchange</a></li>
+          <li><a href="https://linkedin.com/in/adrien-vasseur-re" rel="me">LinkedIn</a></li>
+        </ul>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

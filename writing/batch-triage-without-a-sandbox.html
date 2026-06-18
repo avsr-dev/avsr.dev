@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Batch triage without a sandbox - avsr.dev</title>
+  <meta name="description" content="A folder of samples, no detonation, and a single Go binary. How to run coldpage across a collection, keep the output spreadsheet-friendly, and read the limits before trusting a report.">
+  <link rel="canonical" href="https://avsr.dev/writing/batch-triage-without-a-sandbox.html">
+  <meta name="theme-color" content="#e8eaed" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#23272e" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="alternate" type="application/rss+xml" title="avsr.dev - writing" href="/feed.xml">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Batch triage without a sandbox">
+  <meta property="og:description" content="A folder of samples, no detonation, and a single Go binary. How to run coldpage across a collection, keep the output spreadsheet-friendly, and read the limits before trusting a report.">
+  <meta property="og:url" content="https://avsr.dev/writing/batch-triage-without-a-sandbox.html">
+  <meta property="og:site_name" content="avsr.dev">
+  <meta property="article:published_time" content="2026-06-18">
+  <link rel="preload" href="/assets/fonts/plex-sans-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script type="module" src="/assets/post.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap row">
+      <a class="brand" href="/">Adrien Vasseur</a>
+      <nav class="main" aria-label="Primary">
+        <a href="/writing/" aria-current="page">Writing</a>
+        <a href="/about.html">About</a>
+        <a href="https://github.com/avsr-dev" rel="me">GitHub</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="wrap">
+    <article class="post">
+      <header class="post-head">
+        <h1>Batch triage without a sandbox</h1>
+        <p>A collection of samples arrives and none of them is going to run on my host. Before anything is detonated, a static tool has to sort the folder: what type each file claims to be, what it imports, what strings and indicators it carries, and which samples deserve a closer look.</p>
+      </header>
+
+      <aside class="post-side">
+        <p class="post-meta"><time datetime="2026-06-18">2026-06-18</time><br>10 min read</p>
+        <details class="toc">
+          <summary>Contents</summary>
+          <ol>
+            <li><a href="#what-one-report-carries">What one report carries</a></li>
+            <li><a href="#from-one-file-to-a-folder">From one file to a folder</a></li>
+            <li><a href="#three-output-shapes">Three output shapes</a></li>
+            <li><a href="#sharing-safely-with-defang">Sharing safely with defang</a></li>
+            <li><a href="#narrowing-the-list">Narrowing the list</a></li>
+            <li><a href="#what-static-triage-cannot-see">What static triage cannot see</a></li>
+          </ol>
+        </details>
+      </aside>
+
+      <div class="prose">
+        <p>Every analyst has a folder like this: forty or fifty files pulled from an incident, a phishing mailbox or a feed, named by hash, no context. Running the first few by hand is fine. Running forty by hand means copying hashes from a terminal into a spreadsheet, and that is where mistakes come from. <code>coldpage</code> exists to make the first pass mechanical. It is a single Go binary, standard library only, and it reads files without executing them.</p>
+
+        <h2 id="what-one-report-carries">What one report carries</h2>
+
+        <p>Point it at one sample:</p>
+
+<pre data-lang="text"><code>coldpage sample.exe</code></pre>
+
+        <p>The report starts with the path, the size, the detected type and three hashes: SHA-256, SHA-1 and MD5. Type detection is by magic bytes, not extension, so a PE with a <code>.txt</code> name is still reported as a PE, and the PE line distinguishes PE32 from PE32+ and flags a non-zero CLR directory as <code>.NET</code>. Overlay size is reported when data follows the last section.</p>
+
+        <p>Next comes a whole-file Shannon entropy, then the PE block for PE files: machine, number of sections, entry point, image base, whether the characteristics mark it as a DLL, the COFF timestamp rendered as UTC when it is in a sane range, the imphash, and a per-section table with raw size, virtual size, entropy and flags. Imports follow, grouped by DLL. Then embedded objects, which are carved by magic through the file, and indicators pulled from strings: URLs, IPv4 literals, registry keys and Windows drive paths. Strings themselves are hidden unless <code>--strings</code> is passed, and even then they are capped at 200 entries by default, with a minimum length of 5.</p>
+
+        <p>That is the single-file shape, and most of what I need from a sample is in the header before I read a single string: what kind of file it is, whether entropy suggests packed data, how many sections, whether the timestamp is plausible, what it imports, whether there is an embedded PE or archive inside.</p>
+
+        <h2 id="from-one-file-to-a-folder">From one file to a folder</h2>
+
+        <p>The same report runs over a list of files or over a directory:</p>
+
+<pre data-lang="text"><code>coldpage --json samples/ &gt; samples.json
+coldpage --csv samples/ &gt; samples.csv
+coldpage --recursive samples/ &gt; samples.jsonl</code></pre>
+
+        <p>Without <code>--recursive</code>, a directory is read one level deep; with it, subdirectories are walked. Each file gets the same report as the single-file mode, in order. A file that cannot be read, is larger than the byte cap, or fails PE parsing far enough that no structure can be reported shows up as an error entry rather than aborting the run, so a bad file in the middle of a directory does not cost you the other forty-nine.</p>
+
+        <p>When the collection is large and the goal is matching against a feed and not analysis, the fast pass skips everything except the hashes:</p>
+
+<pre data-lang="text"><code>coldpage --hash-only --recursive samples/ &gt; hashes.csv</code></pre>
+
+        <p>That reads each file once, computes the three digests, and writes path, size and hashes. No string extraction, no PE walk, no indicators. For a folder of a few gigabytes it is the difference between a minute and a long lunch.</p>
+
+        <h2 id="three-output-shapes">Three output shapes</h2>
+
+        <p>Text output is for reading with your eyes. JSON is for keeping everything: the report struct serializes to objects with every field, including the PE sections, imports, embedded objects, indicator lists and warnings. For a single file, <code>--json</code> writes one object; over a batch it writes an array of objects, one per input, so a consumer can iterate without guessing at delimiters.</p>
+
+        <p>CSV is for the spreadsheet. One row per file, fixed columns: path, size, type, the three hashes, entropy, PE presence, section count, import count, indicator counts, embedded object count and any warning. It does not carry the per-section table or the full lists, on purpose. The CSV is the index I sort and filter; when a row looks interesting I go back to the JSON or to single-file text output for that sample.</p>
+
+        <p>One rule when scanning JSON: indicator lists stay raw in JSON. Defanging is a presentation transform for text that a human will read or copy, not for a data file that another tool may parse.</p>
+
+        <h2 id="sharing-safely-with-defang">Sharing safely with defang</h2>
+
+        <p>An indicator copied into a ticket, an email or a chat window should not be clickable. <code>--defang</code> rewrites the indicator section of the text output only: <code>https://</code> becomes <code>hxxps://</code>, <code>http://</code> becomes <code>hxxp://</code>, and every dot becomes <code>[.]</code>. So a URL that reads <code>https://gate.example.com/api/v1</code> in the raw report comes out as <code>hxxps://gate[.]example[.]com/api/v1</code>.</p>
+
+        <p>Why spend a flag on it? Because analysts paste indicators into systems that auto-link URLs, mail gateways rewrite or quarantine messages containing live URLs, and a click while writing a ticket is another wasted hour. Defanging is cheap and it keeps the indicator readable to a human. It is not applied to <code>--json</code>, and it does not change the underlying indicator, only the rendering.</p>
+
+        <p>The compact indicator view is the companion to it. <code>--iocs</code> drops the PE block and hash lines and prints only the indicators, one per line, already grouped. Combined with <code>--defang</code> it gives the block I paste into an email. It is not a replacement for the full report when a sample needs triage, but for sharing what a sample talks to, it is the shortest thing that still carries the facts.</p>
+
+        <h2 id="narrowing-the-list">Narrowing the list</h2>
+
+        <p>The last convenience is <code>--grep</code>. It keeps the sample only if a case-insensitive substring appears somewhere in the extracted strings or the indicator lists. Over a batch it drops files that do not carry the marker at all, which is useful when the question is mechanical: which of these fifty samples reference a particular registry key, the name of a particular archive, a campaign string, or a user-agent. The filter applies before rendering, so a CSV or JSON run with <code>--grep</code> contains only matching samples.</p>
+
+        <p>That is the whole workflow: hash-only pass to index, full folder pass to JSON for the record, CSV to sort in a spreadsheet, <code>--grep</code> to cut the list for a specific question, <code>--defang --iocs</code> to share the result. Everything is bounded and read-only.</p>
+
+        <h2 id="what-static-triage-cannot-see">What static triage cannot see</h2>
+
+        <p><code>coldpage</code> does not run the sample and does not pretend otherwise. It cannot decrypt a config, unpack a resource, emulate a loader's hash table resolution, or call a Windows API. A packed sample will show high entropy and little else. A .NET assembly will show its PE wrapper, CLR directory flag and strings, but not the IL inside methods. An ELF or Mach-O file is identified by magic and hashed, then skipped by the PE parser; there is no ELF parser in the tool and the report says so with warnings rather than guessing.</p>
+
+        <p>The indicators deserve the same caution. The URL regex matches anything starting with <code>http</code> or <code>https</code> up to whitespace or a quote, so a URL truncated by a null byte, a URL split across two strings, or a concatenation of fragments will come out wrong or partial. The IPv4 regex accepts four dotted numbers, then validates each octet is 0 to 255, which filters some version strings but not all. Registry paths and drive paths matched in a binary may be legitimate Windows references, library defaults, or strings belonging to the compiler runtime. A match is a lead, not a verdict.</p>
+
+        <p>Bounds are explicit: 256 MiB max file size by default, 200 strings included per file, 40 indicators per category, 96 sections, 128 imported DLLs, 4,096 imported functions and a 256-byte import name cap, with parser warnings capped at 16 per file. Those numbers exist so that a crafted file cannot turn a triage pass into an out-of-memory kill or an infinite walk. They also mean a report is a sample of the file, not the whole of it. Read the warnings at the bottom of the report before trusting a quiet result.</p>
+      </div>
+
+      <footer class="post-end">
+        <p>Static triage in one binary: <a href="https://github.com/avsr-dev/coldpage">coldpage</a>. Rules for what survives triage: <a href="https://github.com/avsr-dev/yara-rules">yara-rules</a>.</p>
+        <nav class="post-nav" aria-label="More posts">
+          <div><span>Previous post</span><a href="/writing/reading-a-dumped-api-hash-table-backwards.html">Reading a dumped API hash table backwards</a></div>
+          <div><span>Next post</span><a href="/writing/yara-rules-that-fail-loudly.html">YARA rules that fail loudly</a></div>
+        </nav>
+      </footer>
+    </article>
+  </main>
+
+  <footer class="site-footer" id="contact">
+    <div class="wrap row">
+      <div class="label"><h2>Contact</h2></div>
+      <div class="main">
+        <a class="mail" href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a>
+        <p>Email is best, in English or French.</p>
+        <ul>
+          <li><a href="https://github.com/avsr-dev" rel="me">github.com/avsr-dev</a></li>
+          <li><a href="https://infosec.exchange/@avsr" rel="me">@avsr@infosec.exchange</a></li>
+          <li><a href="https://linkedin.com/in/adrien-vasseur-re" rel="me">LinkedIn</a></li>
+        </ul>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

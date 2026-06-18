@@ -6,10 +6,22 @@
     <atom:link href="https://avsr.dev/feed.xml" rel="self" type="application/rss+xml"/>
     <description>Malware analysis notes by Adrien Vasseur (avsr): loaders, hashed imports, StealC, BYOVD and YARA rules.</description>
     <language>en</language>
-    <lastBuildDate>Wed, 27 May 2026 09:30:00 +0200</lastBuildDate>
+    <lastBuildDate>Thu, 18 Jun 2026 09:30:00 +0200</lastBuildDate>
     <generator>hand-written</generator>
     <managingEditor>adrien.avsr.dev@gmail.com (Adrien Vasseur)</managingEditor>
     <webMaster>adrien.avsr.dev@gmail.com (Adrien Vasseur)</webMaster>
+
+    <item>
+      <title>Batch triage without a sandbox</title>
+      <link>https://avsr.dev/writing/batch-triage-without-a-sandbox.html</link>
+      <guid isPermaLink="true">https://avsr.dev/writing/batch-triage-without-a-sandbox.html</guid>
+      <pubDate>Thu, 18 Jun 2026 09:30:00 +0200</pubDate>
+      <dc:creator>Adrien Vasseur</dc:creator>
+      <category>coldpage</category>
+      <category>go</category>
+      <category>triage</category>
+      <description>A folder of samples, no detonation, and a single Go binary. How to run coldpage across a collection, keep the output spreadsheet-friendly, and read the limits before trusting a report.</description>
+    </item>
 
     <item>
       <title>Reading a dumped API hash table backwards</title>

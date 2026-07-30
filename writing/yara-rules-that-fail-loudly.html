@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YARA rules that fail loudly - avsr.dev</title>
+  <meta name="description" content="A rule that has never been tested is a guess with syntax. How the yara-rules repository validates metadata, compiles every rule together, and runs synthetic positive and negative samples so failures are loud.">
+  <link rel="canonical" href="https://avsr.dev/writing/yara-rules-that-fail-loudly.html">
+  <meta name="theme-color" content="#e8eaed" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#23272e" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="alternate" type="application/rss+xml" title="avsr.dev - writing" href="/feed.xml">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="YARA rules that fail loudly">
+  <meta property="og:description" content="A rule that has never been tested is a guess with syntax. How the yara-rules repository validates metadata, compiles every rule together, and runs synthetic positive and negative samples so failures are loud.">
+  <meta property="og:url" content="https://avsr.dev/writing/yara-rules-that-fail-loudly.html">
+  <meta property="og:site_name" content="avsr.dev">
+  <meta property="article:published_time" content="2026-07-30">
+  <link rel="preload" href="/assets/fonts/plex-sans-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script type="module" src="/assets/post.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap row">
+      <a class="brand" href="/">Adrien Vasseur</a>
+      <nav class="main" aria-label="Primary">
+        <a href="/writing/" aria-current="page">Writing</a>
+        <a href="/about.html">About</a>
+        <a href="https://github.com/avsr-dev" rel="me">GitHub</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="wrap">
+    <article class="post">
+      <header class="post-head">
+        <h1>YARA rules that fail loudly</h1>
+        <p>A YARA rule that has never been tested is a guess with syntax. The repository ships seventeen rules across four files, and every one of them has a synthetic sample that must match it, a negative sample that must not, and a metadata block that has to be complete before the build goes green.</p>
+      </header>
+
+      <aside class="post-side">
+        <p class="post-meta"><time datetime="2026-07-30">2026-07-30</time><br>10 min read</p>
+        <details class="toc">
+          <summary>Contents</summary>
+          <ol>
+            <li><a href="#the-rule-is-a-contract">The rule is a contract</a></li>
+            <li><a href="#what-the-validator-runs">What the validator runs</a></li>
+            <li><a href="#what-a-self-test-proves-and-what-it-does-not">What a self-test proves, and what it does not</a></li>
+            <li><a href="#writing-conditions-that-survive">Writing conditions that survive</a></li>
+            <li><a href="#strings-with-teeth">Strings with teeth</a></li>
+            <li><a href="#honest-confidence">Honest confidence</a></li>
+            <li><a href="#the-failure-mode-that-matters">The failure mode that matters</a></li>
+          </ol>
+        </details>
+      </aside>
+
+      <div class="prose">
+        <p>Most rule repositories have the same weakness: the rules are written once, compiled once in someone's head, and then copied into a pipeline where a syntax error is the only failure anyone notices. A rule that matches every signed installer in the world compiles fine. A rule whose condition is unsatisfiable because of a typo in a string identifier compiles fine too, if the identifier is legal. The compiler only tells you the text is YARA, not that the rule does anything.</p>
+
+        <p>The <a href="https://github.com/avsr-dev/yara-rules">yara-rules</a> repository treats validation as part of the rule format. A rule is not finished when it compiles, it is finished when the validator says so, and the validator checks more than the compiler does.</p>
+
+        <h2 id="the-rule-is-a-contract">The rule is a contract</h2>
+
+        <p>Every rule carries a metadata block with seven required fields: <code>author</code>, <code>date</code>, <code>description</code>, <code>source</code>, <code>limits</code>, <code>confidence</code> and <code>severity</code>. The validator rejects a rule with any of them missing or empty. It also pins the author to one exact string, checks that the date is <code>YYYY-MM-DD</code>, and requires <code>confidence</code> and <code>severity</code> to be one of <code>low</code>, <code>medium</code> or <code>high</code>.</p>
+
+        <p>That sounds bureaucratic until you have to triage with someone else's rules. When a rule is built from one sample's hardcoded string and its confidence says <code>high</code>, while its limits field says it only catches that exact build, the contradiction is visible in the text before it wastes an afternoon. The <code>limits</code> field is the one that gets enforced hardest: a rule that does not state what it misses is a rule nobody can tune when it goes noisy. Every rule in <code>loaders.yar</code>, <code>stealers.yar</code>, <code>rats.yar</code> and <code>armed_documents.yar</code> says in plain sentences what evades it, from stack-built hashes to encrypted configs, and why a hit is a lead rather than a verdict.</p>
+
+        <h2 id="what-the-validator-runs">What the validator runs</h2>
+
+        <p>The command is short:</p>
+
+<pre data-lang="bash"><code>pip install -r requirements-dev.txt
+python tools/validate_rules.py</code></pre>
+
+        <p>It compiles all four files together first. That catches the collisions a per-file compile cannot: two rules with the same identifier in different files, a syntax error that only appears when namespaces are merged, a module import missing from one file. Then it compiles each file on its own and runs the metadata checks against the result. When everything passes it prints the expected line:</p>
+
+<pre data-lang="text"><code>OK: 17 rules across 4 files compiled, metadata complete, self-tests passed</code></pre>
+
+        <p>The self-test half is where the useful failures live. The validator calls <code>build_samples()</code>, a dictionary mapping each rule name to a synthetic sample. It checks both directions: every compiled rule must have a sample, and every sample must belong to a compiled rule. A rule added without a sample is an error. A sample left behind after a rule is renamed is an error too, which is how stale fixtures get caught before they confuse someone.</p>
+
+        <p>For each sample it runs the full compiled ruleset over the bytes. The matched rule set must contain the sample's own rule, and it must not contain any other rule. That second condition is the one people skip. A rule that matches its own sample and three other rules' samples is not functioning as a detector, it is matching on shared boilerplate, and the validator fails the run with the names of the other rules. The same idea covers the negative controls: an empty file and a bare <code>MZ</code> plus 4 KB of zero bytes are both run against the full ruleset, and any match at all is a failure.</p>
+
+        <h2 id="what-a-self-test-proves-and-what-it-does-not">What a self-test proves, and what it does not</h2>
+
+        <p>The synthetic PE builder makes a minimal PE32+ with real headers, a section table, a COFF timestamp of <code>0x65000000</code>, import descriptors when a rule needs <code>pe.imports</code>, and a CLR data directory when a rule targets .NET. The bypass-import samples carry the exact functions the rule's <code>pe.imports</code> clauses name, the string samples carry the exact byte sequences the rule looks for, and the document samples start with the magic the rule gates on.</p>
+
+        <p>That is enough to prove the condition is reachable and the encodings are right. If an author writes <code>$s = "Login Data" wide</code> and the sample only has ASCII, the self-test fails and the mistake is caught. If a modifier such as <code>nocase</code> or <code>wide</code> is misspelled or a string identifier in the condition does not exist, the compile catches it. If an <code>and</code> should be an <code>or</code> and the condition can no longer be satisfied by the sample, the self-test catches it.</p>
+
+        <p>What it does not prove is that the rule is a good detector. A sample built to satisfy a rule will satisfy it by construction; that is circular by design. Precision against a real corpus, tolerance to rebuilds, and false-positive rate on signed software are questions the synthetic sample cannot answer. That is why the README says it plainly: the samples prove the conditions and encodings can fire, they are not a quality benchmark, and tuning against a real corpus still has to happen. The validator catches broken rules, not mediocre ones.</p>
+
+        <h2 id="writing-conditions-that-survive">Writing conditions that survive</h2>
+
+        <p>The rules target YARA 4.5 and <code>yara-python</code> 4.5.4, and they stay inside the subset of the language that has been stable across 4.x: no external modules beyond <code>pe</code> and <code>hash</code>, no undocumented operators, no private modules. PE rules open with <code>uint16(0) == 0x5A4D</code>, which is two bytes of work and rejects everything that is not an MZ executable before any string scan runs. Some rules add <code>pe.is_pe</code> for structure, and every PE rule carries a <code>filesize</code> cap, from a few megabytes for stealers to 20 MB for generic loaders. Without a cap, a rule that looks for a short string can be forced to scan a multi-gigabyte file; with one, the cost is bounded and stated in the rule.</p>
+
+        <p>Imports are support, never the anchor. A rule like <code>loader_process_injection_import_set</code> may list <code>OpenProcess</code>, <code>VirtualAllocEx</code>, <code>WriteProcessMemory</code> and <code>CreateRemoteThread</code>, but those names are also what half the debugging and security tools on a machine import. The clauses are written as alternatives on top of a PE gate and a string or size condition, so the import set narrows a candidate rather than making the match alone. Where a rule is pure hash constants, such as the ROR13 table rule, the condition stays honest about it: four constants from the loaderlens oracle plus lowercase variants, a size cap, and a limits field that says a match means a loader-style hash table is present, not that the file is malicious.</p>
+
+        <h2 id="strings-with-teeth">Strings with teeth</h2>
+
+        <p>String selection is where most noisy rules are born. Boilerplate such as <code>kernel32.dll</code>, <code>GetProcAddress</code>, <code>This program cannot be run in DOS mode</code> or common error messages appears in millions of clean files. The rules avoid them as anchors. A string earns its place only when it is specific to a family or a capability: a hardcoded path under <code>tdata</code>, an exfil webhook path with a Discord or Telegram prefix, a campaign marker such as a named API set combined with a mutex, an LNK launch flag set paired with PowerShell, a PDF <code>/OpenAction</code> paired with <code>/JavaScript</code>. Where one marker is too generic, the rule requires two or more from a small list, which is the <code>2 of ($s*)</code> pattern used throughout <code>armed_documents.yar</code> and the stealer rules.</p>
+
+        <p>Case and encoding modifiers are picked deliberately, not sprinkled. <code>ascii wide nocase</code> on a path or URL survives common storage forms and capitalization; binary constants like the ROR13 hashes stay as hex byte patterns with no modifiers, because a <code>nocase</code> on a hash constant is meaningless and slightly expensive. Document rules gate on their own magic, <code>{\rtf</code>, <code>%PDF-</code>, <code>CD001</code> at sector 16, or the Shell Link header, instead of borrowing the PE gate.</p>
+
+        <h2 id="honest-confidence">Honest confidence</h2>
+
+        <p>Severity and confidence are separate fields because they answer different questions. Severity says how bad a true positive is; confidence says how much the rule's shape deserves belief. A rule matching a hardcoded marker in a specific .NET RAT build can be high severity and medium confidence, because the sample it was built from is one build and the family moves. A generic keylogger pattern combining <code>GetAsyncKeyState</code>, <code>BitBlt</code>, Winsock send and process creation is medium confidence and high severity for the same reason: the capability is serious, the pattern is shared with legitimate remote-support software. Writing both values down forces the author to notice when a rule with a single string anchor has been labeled high confidence out of habit.</p>
+
+        <h2 id="the-failure-mode-that-matters">The failure mode that matters</h2>
+
+        <p>The dangerous rule is not the one that fails to compile. It is the one that compiles, silently matches nothing, and gets shipped as coverage. Or the one that compiles, matches broad boilerplate, and buries real hits under a hundred false positives. Both look identical in a repository without tests.</p>
+
+        <p>Making the validation run in CI changes the cost of writing a rule. A new rule with a missing metadata field fails immediately. A sample that also triggers a neighbouring rule fails immediately. A condition that cannot fire fails immediately. None of it guarantees a good rule, and the limits fields say so, but it makes the mechanical failures loud, which is what a test suite is for. The judgement calls, precision, rebuild tolerance, whether a marker is boilerplate, are still mine to make when I write the rule, and still yours to check when you deploy it.</p>
+      </div>
+
+      <footer class="post-end">
+        <p>Rules and validator: <a href="https://github.com/avsr-dev/yara-rules">github.com/avsr-dev/yara-rules</a>. Build rules from a sample with <a href="https://github.com/avsr-dev/pe2yara">pe2yara</a>.</p>
+        <nav class="post-nav" aria-label="More posts">
+          <div><span>Previous post</span><a href="/writing/batch-triage-without-a-sandbox.html">Batch triage without a sandbox</a></div>
+          <div><span>Next post</span><a href="/writing/indicators-are-candidates-not-conclusions.html">Indicators are candidates, not conclusions</a></div>
+        </nav>
+      </footer>
+    </article>
+  </main>
+
+  <footer class="site-footer" id="contact">
+    <div class="wrap row">
+      <div class="label"><h2>Contact</h2></div>
+      <div class="main">
+        <a class="mail" href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a>
+        <p>Email is best, in English or French.</p>
+        <ul>
+          <li><a href="https://github.com/avsr-dev" rel="me">github.com/avsr-dev</a></li>
+          <li><a href="https://infosec.exchange/@avsr" rel="me">@avsr@infosec.exchange</a></li>
+          <li><a href="https://linkedin.com/in/adrien-vasseur-re" rel="me">LinkedIn</a></li>
+        </ul>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

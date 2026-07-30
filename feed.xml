@@ -6,10 +6,22 @@
     <atom:link href="https://avsr.dev/feed.xml" rel="self" type="application/rss+xml"/>
     <description>Malware analysis notes by Adrien Vasseur (avsr): loaders, hashed imports, StealC, BYOVD and YARA rules.</description>
     <language>en</language>
-    <lastBuildDate>Thu, 18 Jun 2026 09:30:00 +0200</lastBuildDate>
+    <lastBuildDate>Thu, 30 Jul 2026 09:30:00 +0200</lastBuildDate>
     <generator>hand-written</generator>
     <managingEditor>adrien.avsr.dev@gmail.com (Adrien Vasseur)</managingEditor>
     <webMaster>adrien.avsr.dev@gmail.com (Adrien Vasseur)</webMaster>
+
+    <item>
+      <title>YARA rules that fail loudly</title>
+      <link>https://avsr.dev/writing/yara-rules-that-fail-loudly.html</link>
+      <guid isPermaLink="true">https://avsr.dev/writing/yara-rules-that-fail-loudly.html</guid>
+      <pubDate>Thu, 30 Jul 2026 09:30:00 +0200</pubDate>
+      <dc:creator>Adrien Vasseur</dc:creator>
+      <category>yara</category>
+      <category>testing</category>
+      <category>detection</category>
+      <description>A rule that has never been tested is a guess with syntax. How the yara-rules repository validates metadata, compiles every rule together, and runs synthetic positive and negative samples so failures are loud.</description>
+    </item>
 
     <item>
       <title>Batch triage without a sandbox</title>

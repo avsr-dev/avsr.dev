@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Indicators are candidates, not conclusions - avsr.dev</title>
+  <meta name="description" content="A URL, an IP, a registry key and a path pulled out of a binary are leads. What regex extraction gets wrong, why caps and deduplication matter, and how to turn single-sample hits into evidence.">
+  <link rel="canonical" href="https://avsr.dev/writing/indicators-are-candidates-not-conclusions.html">
+  <meta name="theme-color" content="#e8eaed" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#23272e" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="alternate" type="application/rss+xml" title="avsr.dev - writing" href="/feed.xml">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Indicators are candidates, not conclusions">
+  <meta property="og:description" content="A URL, an IP, a registry key and a path pulled out of a binary are leads. What regex extraction gets wrong, why caps and deduplication matter, and how to turn single-sample hits into evidence.">
+  <meta property="og:url" content="https://avsr.dev/writing/indicators-are-candidates-not-conclusions.html">
+  <meta property="og:site_name" content="avsr.dev">
+  <meta property="article:published_time" content="2026-09-03">
+  <link rel="preload" href="/assets/fonts/plex-sans-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script type="module" src="/assets/post.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap row">
+      <a class="brand" href="/">Adrien Vasseur</a>
+      <nav class="main" aria-label="Primary">
+        <a href="/writing/" aria-current="page">Writing</a>
+        <a href="/about.html">About</a>
+        <a href="https://github.com/avsr-dev" rel="me">GitHub</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="wrap">
+    <article class="post">
+      <header class="post-head">
+        <h1>Indicators are candidates, not conclusions</h1>
+        <p>A string extractor can hand you a URL, an IP address, a registry key and a path in under a second. None of them is a fact about what the sample does until something else agrees. The gap between a regex hit and an indicator worth blocking on is where most of the error lives.</p>
+      </header>
+
+      <aside class="post-side">
+        <p class="post-meta"><time datetime="2026-09-03">2026-09-03</time><br>10 min read</p>
+        <details class="toc">
+          <summary>Contents</summary>
+          <ol>
+            <li><a href="#what-the-extractor-actually-sees">What the extractor actually sees</a></li>
+            <li><a href="#urls-that-end-too-early">URLs that end too early</a></li>
+            <li><a href="#hosts-numbers-and-paths">Hosts, numbers and paths</a></li>
+            <li><a href="#registry-keys-are-mostly-windows">Registry keys are mostly Windows</a></li>
+            <li><a href="#caps-and-defanging">Caps and defanging</a></li>
+            <li><a href="#one-sample-is-not-a-pattern">One sample is not a pattern</a></li>
+            <li><a href="#what-static-triage-never-sees">What static triage never sees</a></li>
+          </ol>
+        </details>
+      </aside>
+
+      <div class="prose">
+        <p>Every triage run ends the same way: a list of strings that look like addresses. A URL, a handful of dotted numbers, a registry path under <code>SOFTWARE\Microsoft\Windows\CurrentVersion\Run</code>, a drive path to a dropped file. It is tempting to copy that list into a blocklist and call the sample handled. I have done it early on and paid for it, because half of what a regex pulls out of a binary is either incomplete, belongs to Windows or belongs to the compiler.</p>
+
+        <p><code>coldpage</code> extracts four indicator categories from the strings it already decoded: URLs, IPv4 literals, registry keys and Windows drive paths. It does the mechanical part well, deduplicates within each category and caps each list at 40 entries. Reading the report is still analysis, not copy-paste.</p>
+
+        <h2 id="what-the-extractor-actually-sees">What the extractor actually sees</h2>
+
+        <p>The input is not the raw file. Strings are decoded first: printable ASCII and UTF-16LE runs with a minimum length of 5, deduplicated in first-seen order. Indicators are matched against those decoded strings, not against the bytes. That is the right order, because a UTF-16LE URL with a null byte between every character is common in Windows malware and would never match a byte-level URL regex. It also means the extractor inherits the strings pass's limits: if a URL is stored encrypted, compressed, base64-encoded or split across fragments, it is not in the string set and cannot be extracted.</p>
+
+        <p>A URL regex is a blunt instrument. The pattern coldpage uses matches <code>http://</code> or <code>https://</code> followed by anything that is not whitespace, a quote, an angle bracket or a backslash. That is deliberately permissive so it catches URLs with query strings, ports, paths and percent-encoding. It also means the match runs until the first character the regex considers a terminator. A string stored as <code>https://host.example/api/upload</code> followed by a non-printable separator inside the same decoded string ends cleanly. A URL split as <code>https://host.example</code> in one string and <code>/api/upload</code> in the next produces only the host part, and the extractor has no way to know the second string belongs to it.</p>
+
+        <h2 id="urls-that-end-too-early">URLs that end too early</h2>
+
+        <p>The truncation cases matter because the path is often the part that identifies the campaign. A URL ending at <code>https://cdn.example.net/</code> tells you almost nothing; the same host with <code>/gate/check.php?build=</code> appended is a useful signature. When a report shows a bare host, I go back to the raw string list with <code>--strings</code> and look at what sits next to it. Sometimes the URL is stored as a format string with placeholders, sometimes it is built piece by piece at runtime, sometimes a null byte was decoded into a space and cut the match at the point where the loader writes a parameter. Each of those looks different in the strings and identical in the indicator list.</p>
+
+        <p>Registry keys and drive paths have the same shape of problem. The regex for registry keys accepts the long <code>HKEY_LOCAL_MACHINE</code> forms and the short <code>HKLM</code> forms followed by a backslash and the rest of the key, stopping at whitespace or a quote. A key embedded in a longer format string may come out truncated at a space inside the key name; a key built from two concatenated strings comes out as two partial paths that both look valid. The drive path regex is narrower, matching an uppercase drive letter, a colon, a backslash and then non-whitespace characters. It catches <code>C:\Users\Public\drop.exe</code> and misses relative paths, UNC paths and environment-variable paths such as <code>%APPDATA%\foo</code>, which are common in loaders. Those are all visible in the strings if you look, just not in the indicator block.</p>
+
+        <h2 id="hosts-numbers-and-paths">Hosts, numbers and paths</h2>
+
+        <p>IPv4 extraction is the noisiest by far. The regex looks for four dot-separated numbers and then validates that each octet is between 0 and 255, which removes things like <code>1.2.3.4.5</code> fragments and some version strings, but plenty of dotted quads pass the check and have nothing to do with the network. A version resource, a product code, a test vector in an embedded library, a debug symbol, a date rendered with dots, a build number in an installer all look like IPv4. A sample with <code>127.0.0.1</code> in a string is not necessarily doing anything local; a sample with a public address from a dependency's string table may never touch the network at all. The IP is a candidate endpoint, and context decides whether it is real.</p>
+
+        <p>Domain extraction is not a separate category in <code>coldpage</code>. Hosts appear as part of the URLs it extracts, and when two URLs share a host the host is effectively counted twice across the URL list. That is fine for reporting, but anyone layering a domain regex on top should expect the classic false positives: version strings such as <code>1.2.3</code> or <code>v2.0.1</code>, filenames with extensions such as <code>setup.exe</code> or <code>config.json</code>, assembly names, and the tail of a URL if the regex runs over the whole string instead of the host component. The safe rule is to treat a domain as a lead only when it comes out of a parsed URL or repeats across samples.</p>
+
+        <h2 id="registry-keys-are-mostly-windows">Registry keys are mostly Windows</h2>
+
+        <p>Any binary compiled with a Windows SDK carries registry paths that have nothing to do with malware. CRT initialisation, COM registration, cryptography providers, proxy configuration, shell folders, service control manager keys under <code>HKLM\SYSTEM\CurrentControlSet\Services</code> for legitimate drivers. A loader touching <code>SOFTWARE\Microsoft\Windows\CurrentVersion\Run</code> is interesting because of the combination with persistence, not because the key is rare. An installer touching the same key is doing its job.</p>
+
+        <p>When I read the registry list I sort it into three groups: keys I expect every Windows program to reference, keys that indicate capability in this context (Run, Services, Image File Execution Options, a specific CLSID), and keys that are unique enough to pivot on, usually vendor names or campaign strings. Only the third group is worth turning into a signature on its own; the second needs the surrounding context of imports or strings to mean anything.</p>
+
+        <h2 id="caps-and-defanging">Caps and defanging</h2>
+
+        <p>The report keeps 40 unique entries per category. That cap is there so a file packed with fake URLs cannot bloat the output or the memory used to build it, but it has a consequence worth remembering: if a sample carries 200 URLs, the report shows the first 40 in first-seen order and silently drops the rest. The count in the category header is the real number. On a noisy sample, do not assume the one URL you need survived the cap.</p>
+
+        <p>Deduplication happens within a category, not across them. A host appears as many times as it has distinct URLs, and the same registry path in two spellings is two entries until exact matching collapses it. That is the point where the list becomes usable as a set of leads, not a canonical indicator feed.</p>
+
+        <p>Sharing indicators is the other place where raw output bites. Copying <code>https://gate.example.com/api</code> into a ticket or an email creates a clickable link in most clients, and some mail gateways will quarantine or rewrite a message containing a live URL. Defanging turns <code>http</code> into <code>hxxp</code>, <code>https</code> into <code>hxxps</code>, and every dot into <code>[.]</code>, so the string is still readable to a person and inert to a link previewer. It should be applied when the report is rendered for a human, not stored in the data, which is why the JSON output stays raw.</p>
+
+        <h2 id="one-sample-is-not-a-pattern">One sample is not a pattern</h2>
+
+        <p>The strongest thing you can say about an indicator from one sample is that the sample contains it. The weakest thing you can do is block it. An IP literal in a binary could be a C2 endpoint, a test string, a dead fallback, a hardcoded DNS server, a copyright notice with a version number that happens to parse as a quad. I have seen all of those in triage lists, and I have seen an address from a public library get flagged as C2 because it appeared in a test fixture shipped inside the binary.</p>
+
+        <p>Correlation is what moves a candidate toward evidence. The same URL appearing across multiple samples from the same campaign, with different hashes and similar string structure, is a pattern. The same IP alongside the same mutex or the same User-Agent construction across two builds is stronger than either indicator alone. A URL that appears once in a sample nobody has seen before is a lead to check, not a block. When the sample can be detonated in an isolated environment, network telemetry settles it; when it cannot, the indicator stays in the report with the same status as the strings it came from.</p>
+
+        <h2 id="what-static-triage-never-sees">What static triage never sees</h2>
+
+        <p>The biggest gap is anything the sample decrypts or generates at runtime. A loader with an encrypted config resource contains no URL in plaintext, so the extractor returns nothing and the report looks clean. A DGA computes domains from a seed and the date, so there is no string to match at all. A C2 behind a proxy or a fast-flux pool changes addresses between runs, and a list captured from a file is stale before it is typed in. None of that is a failure of the extractor; it is the boundary of reading bytes without executing them.</p>
+
+        <p>So I use the indicator list as the last section of a static report, not the conclusion. Hashes, type, imports and strings frame what the file is; the indicators say what it mentions. The ones that repeat across samples earn a second look, the ones that match Windows or a library get crossed off, and the ones that survive go into a ticket already defanged, with the sample hash beside them so nobody forgets where they came from.</p>
+      </div>
+
+      <footer class="post-end">
+        <p>Extract indicators with <a href="https://github.com/avsr-dev/coldpage">coldpage</a>. Turn stable leads into rules: <a href="https://github.com/avsr-dev/yara-rules">yara-rules</a>.</p>
+        <nav class="post-nav" aria-label="More posts">
+          <div><span>Previous post</span><a href="/writing/yara-rules-that-fail-loudly.html">YARA rules that fail loudly</a></div>
+          <div><span>Next post</span><a href="/writing/packed-net-loaders-and-the-limits-of-reading-statically.html">Packed .NET loaders and the limits of reading statically</a></div>
+        </nav>
+      </footer>
+    </article>
+  </main>
+
+  <footer class="site-footer" id="contact">
+    <div class="wrap row">
+      <div class="label"><h2>Contact</h2></div>
+      <div class="main">
+        <a class="mail" href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a>
+        <p>Email is best, in English or French.</p>
+        <ul>
+          <li><a href="https://github.com/avsr-dev" rel="me">github.com/avsr-dev</a></li>
+          <li><a href="https://infosec.exchange/@avsr" rel="me">@avsr@infosec.exchange</a></li>
+          <li><a href="https://linkedin.com/in/adrien-vasseur-re" rel="me">LinkedIn</a></li>
+        </ul>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

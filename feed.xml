@@ -6,10 +6,22 @@
     <atom:link href="https://avsr.dev/feed.xml" rel="self" type="application/rss+xml"/>
     <description>Malware analysis notes by Adrien Vasseur (avsr): loaders, hashed imports, StealC, BYOVD and YARA rules.</description>
     <language>en</language>
-    <lastBuildDate>Thu, 30 Jul 2026 09:30:00 +0200</lastBuildDate>
+    <lastBuildDate>Thu, 03 Sep 2026 09:30:00 +0200</lastBuildDate>
     <generator>hand-written</generator>
     <managingEditor>adrien.avsr.dev@gmail.com (Adrien Vasseur)</managingEditor>
     <webMaster>adrien.avsr.dev@gmail.com (Adrien Vasseur)</webMaster>
+
+    <item>
+      <title>Indicators are candidates, not conclusions</title>
+      <link>https://avsr.dev/writing/indicators-are-candidates-not-conclusions.html</link>
+      <guid isPermaLink="true">https://avsr.dev/writing/indicators-are-candidates-not-conclusions.html</guid>
+      <pubDate>Thu, 03 Sep 2026 09:30:00 +0200</pubDate>
+      <dc:creator>Adrien Vasseur</dc:creator>
+      <category>coldpage</category>
+      <category>indicators</category>
+      <category>triage</category>
+      <description>A URL, an IP, a registry key and a path pulled out of a binary are leads. What regex extraction gets wrong, why caps and deduplication matter, and how to turn single-sample hits into evidence.</description>
+    </item>
 
     <item>
       <title>YARA rules that fail loudly</title>

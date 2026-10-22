@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Packed .NET loaders and the limits of reading statically - avsr.dev</title>
+  <meta name="description" content="A .NET loader can be small, clean and almost empty of strings while the real payload sits encrypted in a resource. What CLR directories, resource names and imports still tell you, and where static reading stops.">
+  <link rel="canonical" href="https://avsr.dev/writing/packed-net-loaders-and-the-limits-of-reading-statically.html">
+  <meta name="theme-color" content="#e8eaed" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#23272e" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="alternate" type="application/rss+xml" title="avsr.dev - writing" href="/feed.xml">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Packed .NET loaders and the limits of reading statically">
+  <meta property="og:description" content="A .NET loader can be small, clean and almost empty of strings while the real payload sits encrypted in a resource. What CLR directories, resource names and imports still tell you, and where static reading stops.">
+  <meta property="og:url" content="https://avsr.dev/writing/packed-net-loaders-and-the-limits-of-reading-statically.html">
+  <meta property="og:site_name" content="avsr.dev">
+  <meta property="article:published_time" content="2026-10-22">
+  <link rel="preload" href="/assets/fonts/plex-sans-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script type="module" src="/assets/post.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap row">
+      <a class="brand" href="/">Adrien Vasseur</a>
+      <nav class="main" aria-label="Primary">
+        <a href="/writing/" aria-current="page">Writing</a>
+        <a href="/about.html">About</a>
+        <a href="https://github.com/avsr-dev" rel="me">GitHub</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="wrap">
+    <article class="post">
+      <header class="post-head">
+        <h1>Packed .NET loaders and the limits of reading statically</h1>
+        <p>Ten kilobytes of IL, a valid signature on a rented code-signing certificate, two resource names and a pile of base64. The payload never appears in plaintext, and the loader exists to make sure of it. Static reading gets you a description of the wrapper, not the malware inside.</p>
+      </header>
+
+      <aside class="post-side">
+        <p class="post-meta"><time datetime="2026-10-22">2026-10-22</time><br>10 min read</p>
+        <details class="toc">
+          <summary>Contents</summary>
+          <ol>
+            <li><a href="#the-clr-directory">The CLR directory</a></li>
+            <li><a href="#the-shape-of-a-managed-loader">The shape of a managed loader</a></li>
+            <li><a href="#what-the-resource-looks-like-from-outside">What the resource looks like from outside</a></li>
+            <li><a href="#the-boring-sample-problem">The boring sample problem</a></li>
+            <li><a href="#where-reproduction-starts">Where reproduction starts</a></li>
+            <li><a href="#rules-on-the-loader-not-the-payload">Rules on the loader, not the payload</a></li>
+          </ol>
+        </details>
+      </aside>
+
+      <div class="prose">
+        <p>They arrive as invoices, purchase orders and job applications, always a <code>.exe</code> signed with a certificate issued a few weeks earlier to a company that did not exist last quarter. The file is small, sometimes under 20 KB. Windows SmartScreen flags it as unknown, the signature verifies, and it runs long enough to load a second stage from inside itself. The payload is an infostealer or a first-stage downloader, and none of it is visible in the strings.</p>
+
+        <p>I get asked to write rules for these often enough that it is worth writing down what static reading actually gives you, what it does not, and where the boundary is between triage and execution.</p>
+
+        <h2 id="the-clr-directory">The CLR directory</h2>
+
+        <p>A .NET assembly is still a PE file. It has the same DOS header, PE signature, COFF header, optional header and section table as a native binary. What marks it as managed is a single data directory entry: index 14, the CLR runtime header. When it is non-zero, the PE has a managed entry point, a metadata root, streams of tables and heaps, and a header that tells the runtime which version of the CLR to load. Windows can hand the file straight to the common language runtime instead of jumping to a native entry point.</p>
+
+        <p>Both <code>coldpage</code> and <code>pe2yara</code> read that directory. <code>coldpage</code> sets a .NET flag on the type line next to PE32 or PE32+; <code>pe2yara info</code> reports <code>is_dotnet</code> alongside the machine type, entry point and CLR flags. That one field changes how I read everything else. Lying there is a managed wrapper, and managed wrappers hide payloads in resources far more often than native loaders do, because the framework gives them a clean API for it.</p>
+
+        <h2 id="the-shape-of-a-managed-loader">The shape of a managed loader</h2>
+
+        <p>A typical loader of this family is small and almost featureless at the architecture level. Twelve methods, one class, no third-party dependencies. Its imports are the standard <code>mscoree.dll</code> entry point plus whatever the runtime resolves inside <code>System.*</code> from the metadata, so a raw import table scan sees almost nothing interesting. That is not because the loader does nothing. It is because the work happens in IL calls that the PE import directory does not list.</p>
+
+        <p>Inside the IL, the pattern repeats across families. Read a resource with <code>Assembly.GetManifestResourceStream</code>, sometimes held as base64 text and decoded with <code>Convert.FromBase64String</code>, then run it through a symmetric cipher with <code>Aes</code> or <code>Rijndael</code> in CBC mode and a key derived from a string or from a byte array embedded in the loader, sometimes a <code>GZipStream</code> or <code>DeflateStream</code> step, and finally <code>Assembly.Load</code> with the decrypted byte array. Some loaders call <code>Assembly.Load(byte[])</code> directly, some use <code>AppDomain.CurrentDomain.Load</code>, some reflect into the loaded assembly and invoke an entry method by name. The variations are cosmetic; the shape is load bytes, reflect, hand over.</p>
+
+        <p>The encryption keys and IVs are sometimes plaintext strings in the loader, sometimes derived with <code>Rfc2898DeriveBytes</code> from a password string and a salt, sometimes split across fields or assembled from constant expressions that the compiler folds into the IL. None of that makes the loader sophisticated. It means the loader's decode routine can be read in a decompiler in five minutes if you have the binary, and it means the payload cannot be read without running that routine or reproducing it exactly.</p>
+
+        <h2 id="what-the-resource-looks-like-from-outside">What the resource looks like from outside</h2>
+
+        <p>Resources live in the metadata as a named stream. <code>coldpage</code> reports the file size and entropy, but a .NET assembly's PE section table is a poor map of its content: the metadata and resources sit under the CLR header, and the PE section entropy can look ordinary while a 60 KB resource inside it is fully encrypted and compressed. What the static tools can still see is the resource inventory: names, sometimes sizes, and the strings that name them.</p>
+
+        <p>Resource names are worth reading. Generic names such as <code>app.resources</code> or <code>Namespace.Properties.Resources.resources</code> are what Visual Studio emits. Loader families pick things like <code>data</code>, <code>payload</code>, <code>stub</code>, <code>plugin</code>, <code>update</code>, a GUID, or a string that looks like a file format. A small assembly with one resource that is orders of magnitude larger than the code, a high-entropy blob, and a loader whose only job is to decrypt it is a recognizable shape even when the blob itself is opaque. A custom tool that walks the CLR metadata and lists resource names and sizes, or a quick look with a .NET decompiler in the lab, fills that part in.</p>
+
+        <p>Class and method names are the next layer. Obfuscators rename everything to <code>a</code>, <code>b</code>, <code>c</code> and <code>Class1</code>, and that by itself is a marker worth noting, because clean business software rarely ships with every symbol mangled. When the names survive, the loader hands you its own outline: a method called <code>Decrypt</code>, a field called <code>key</code>, an <code>Aes</code> constructor, a <code>ZipStream</code>, a call to <code>Assembly.Load</code>. The hosted IL of a small loader can be read statically in a decompiler even when the embedded bytes cannot. What the loader does is visible; what it carries is not.</p>
+
+        <h2 id="the-boring-sample-problem">The boring sample problem</h2>
+
+        <p>This is why these samples are dangerous. A 18 KB signed .NET binary with one class, no network imports in the PE import table, no readable URLs and no strings outside the metadata looks unremarkable to a scanner that expects strings or imports to betray behaviour. The malicious behaviour is in an encrypted resource and a short decryption routine. Remove the signature and it still looks boring. Drop it on a host and it becomes whatever the resource decrypts to, which is often a full stealer with browser credential access, webhook exfiltration and persistence.</p>
+
+        <p>Static triage can still say something useful about the wrapper. It can report the .NET flag, the small size, the high entropy of the resource-bearing region, the presence of crypto and reflection APIs if a metadata-aware tool lists IL references, the resource names, the obfuscated symbols, the signature status and the overlay. None of those is proof on its own, and none of them says what the payload does. Together they say: this file is a delivery mechanism, and the interesting part is elsewhere.</p>
+
+        <h2 id="where-reproduction-starts">Where reproduction starts</h2>
+
+        <p>At some point static work on the loader reaches its limit. There are two ways forward and both require controlled conditions. The first is isolated dynamic analysis: a disposable VM, no shared clipboard or folders, network simulated or routed through a sinkhole, a snapshot taken before the loader runs. There the loader decrypts the resource in memory, and the payload can be dumped after <code>Assembly.Load</code> receives the bytes. The second is static reproduction: extract the resource, extract the key and IV and the algorithm from the loader's IL, and reimplement the decode chain in Python or in a small .NET helper until the output parses as a PE. I use the second when the loader is small and the transform obvious, because it avoids detonation and gives me the payload bytes with a known provenance. The first when the loader does more than one stage or adds anti-analysis checks I do not want to reimplement by hand.</p>
+
+        <p>Neither is free. Reproducing the decoder means getting the padding, the mode, the key derivation and the order of the compression and encryption steps exactly right, and a loader that derives its key from a machine identifier will not produce a stable result outside the machine it was built for. That is when the dynamic route is the honest one.</p>
+
+        <h2 id="rules-on-the-loader-not-the-payload">Rules on the loader, not the payload</h2>
+
+        <p>For detection, the payload is the wrong target. The payload changes with every campaign, the loader is the thing the operator keeps reusing because it still gets past email filters and still runs on a fresh build. A rule anchored on the loader's small, repeatable characteristics, the presence of a CLR directory with an oversized resource, the combination of <code>Assembly.Load</code> with <code>FromBase64String</code> and an AES symbol, a specific resource name and a class layout, will catch the next sample from the same kit. <code>pe2yara</code> can build the first draft from strings and metadata-derived facts, and <code>yara-rules</code> keeps the limits field honest by saying that the rule matches the wrapper and will not match a recompiled stub with renamed symbols or a different resource layout.</p>
+
+        <p>The one thing I do not do is claim the loader is the malware. It is a wrapper with a purpose, and the purpose is visible only after the decode step. A rule on the wrapper is a rule on the delivery stage, and it deserves to be written that way: narrow, honest about misses, and meant to buy the time to get to the payload.</p>
+      </div>
+
+      <footer class="post-end">
+        <p>Inspect and build rules from PEs with <a href="https://github.com/avsr-dev/pe2yara">pe2yara</a>. Hunting rules: <a href="https://github.com/avsr-dev/yara-rules">yara-rules</a>.</p>
+        <nav class="post-nav" aria-label="More posts">
+          <div><span>Previous post</span><a href="/writing/indicators-are-candidates-not-conclusions.html">Indicators are candidates, not conclusions</a></div>
+          <div><span>Next post</span><a href="/writing/pe-timestamps-and-rich-headers-useful-not-proof.html">PE timestamps and Rich headers: useful, not proof</a></div>
+        </nav>
+      </footer>
+    </article>
+  </main>
+
+  <footer class="site-footer" id="contact">
+    <div class="wrap row">
+      <div class="label"><h2>Contact</h2></div>
+      <div class="main">
+        <a class="mail" href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a>
+        <p>Email is best, in English or French.</p>
+        <ul>
+          <li><a href="https://github.com/avsr-dev" rel="me">github.com/avsr-dev</a></li>
+          <li><a href="https://infosec.exchange/@avsr" rel="me">@avsr@infosec.exchange</a></li>
+          <li><a href="https://linkedin.com/in/adrien-vasseur-re" rel="me">LinkedIn</a></li>
+        </ul>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

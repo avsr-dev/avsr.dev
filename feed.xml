@@ -6,10 +6,22 @@
     <atom:link href="https://avsr.dev/feed.xml" rel="self" type="application/rss+xml"/>
     <description>Malware analysis notes by Adrien Vasseur (avsr): loaders, hashed imports, StealC, BYOVD and YARA rules.</description>
     <language>en</language>
-    <lastBuildDate>Thu, 03 Sep 2026 09:30:00 +0200</lastBuildDate>
+    <lastBuildDate>Thu, 22 Oct 2026 09:30:00 +0200</lastBuildDate>
     <generator>hand-written</generator>
     <managingEditor>adrien.avsr.dev@gmail.com (Adrien Vasseur)</managingEditor>
     <webMaster>adrien.avsr.dev@gmail.com (Adrien Vasseur)</webMaster>
+
+    <item>
+      <title>Packed .NET loaders and the limits of reading statically</title>
+      <link>https://avsr.dev/writing/packed-net-loaders-and-the-limits-of-reading-statically.html</link>
+      <guid isPermaLink="true">https://avsr.dev/writing/packed-net-loaders-and-the-limits-of-reading-statically.html</guid>
+      <pubDate>Thu, 22 Oct 2026 09:30:00 +0200</pubDate>
+      <dc:creator>Adrien Vasseur</dc:creator>
+      <category>dotnet</category>
+      <category>loaders</category>
+      <category>unpacking</category>
+      <description>A .NET loader can be small, clean and almost empty of strings while the real payload sits encrypted in a resource. What CLR directories, resource names and imports still tell you, and where static reading stops.</description>
+    </item>
 
     <item>
       <title>Indicators are candidates, not conclusions</title>

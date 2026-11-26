@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PE timestamps and Rich headers: useful, not proof - avsr.dev</title>
+  <meta name="description" content="The COFF timestamp and the Rich header are good pivots for grouping builds and spotting toolchains. Neither is a source of truth, and treating them as attribution is how investigations go sideways.">
+  <link rel="canonical" href="https://avsr.dev/writing/pe-timestamps-and-rich-headers-useful-not-proof.html">
+  <meta name="theme-color" content="#e8eaed" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#23272e" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="alternate" type="application/rss+xml" title="avsr.dev - writing" href="/feed.xml">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="PE timestamps and Rich headers: useful, not proof">
+  <meta property="og:description" content="The COFF timestamp and the Rich header are good pivots for grouping builds and spotting toolchains. Neither is a source of truth, and treating them as attribution is how investigations go sideways.">
+  <meta property="og:url" content="https://avsr.dev/writing/pe-timestamps-and-rich-headers-useful-not-proof.html">
+  <meta property="og:site_name" content="avsr.dev">
+  <meta property="article:published_time" content="2026-11-26">
+  <link rel="preload" href="/assets/fonts/plex-sans-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script type="module" src="/assets/post.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap row">
+      <a class="brand" href="/">Adrien Vasseur</a>
+      <nav class="main" aria-label="Primary">
+        <a href="/writing/" aria-current="page">Writing</a>
+        <a href="/about.html">About</a>
+        <a href="https://github.com/avsr-dev" rel="me">GitHub</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="wrap">
+    <article class="post">
+      <header class="post-head">
+        <h1>PE timestamps and Rich headers: useful, not proof</h1>
+        <p>Two fields in a PE header look like history and are treated like evidence. The compile timestamp can be zero, forged or a hash of the source, and the Rich header identifies a toolchain rather than a person. Used as pivots they are excellent; used as attribution they are how an investigation goes sideways.</p>
+      </header>
+
+      <aside class="post-side">
+        <p class="post-meta"><time datetime="2026-11-26">2026-11-26</time><br>10 min read</p>
+        <details class="toc">
+          <summary>Contents</summary>
+          <ol>
+            <li><a href="#what-the-timestamp-is">What the timestamp is</a></li>
+            <li><a href="#what-the-rich-header-records">What the Rich header records</a></li>
+            <li><a href="#reading-the-rich-header-back">Reading the Rich header back</a></li>
+            <li><a href="#rich-id-in-rule-meta">rich_id in rule meta</a></li>
+            <li><a href="#grouping-without-lying-to-yourself">Grouping without lying to yourself</a></li>
+            <li><a href="#what-neither-field-can-tell-you">What neither field can tell you</a></li>
+          </ol>
+        </details>
+      </aside>
+
+      <div class="prose">
+        <p>A sample arrives and the first thing someone asks is when it was built. The PE header has a field for that, the COFF <code>TimeDateStamp</code>, a 32-bit value. The second thing someone asks is what built it. The Rich header, present in most binaries produced by Microsoft's linker, lists the tools that went into the build. Both fields are useful. Both are routinely overread to the point of wrong conclusions, and it is worth being precise about what each one is and is not.</p>
+
+        <h2 id="what-the-timestamp-is">What the timestamp is</h2>
+
+        <p>The COFF header sits right after the PE signature. At offset 4 is a 32-bit unsigned field that the toolchain writes when it links the image. For most builds it is the number of seconds since 1970-01-01 00:00:00 UTC, in other words a Unix timestamp. <code>pe2yara info</code> renders it as an ISO UTC string when it falls in a sane range and reports it as unset when it is zero or absurd. The raw value is always available in the header if the rendering is not enough.</p>
+
+        <p>The default is a link time, and link time is not source time. A binary built on 3 March 2026 from source written in 2024 carries a 3 March 2026 timestamp. A binary rebuilt from identical source a week later carries a later timestamp. If the original was built in a different timezone, the timestamp is still UTC and the build log's local time will not match it.</p>
+
+        <p>Then come the exceptions, and they are common enough that the field should never be treated as ground truth. Microsoft's <code>/Brepro</code> flag, and the reproducible-build settings many projects use, make the timestamp deterministic from the content hash instead of the clock. Turn that on and every build from the same inputs has the same timestamp, no matter when it was compiled. Some packers and protectors zero the field. Some linkers leave it at zero by default when the build system sets <code>SOURCE_DATE_EPOCH</code> to nothing. Others let it be set explicitly, and malware builders do set it: a loader stamped with the date of a Windows system DLL, or with a date years in the past, or with a date in the future because someone typed a number wrong. A zero timestamp on a signed binary is not evidence of tampering; a zero timestamp on an unsigned loader is not evidence of anything except that something wrote zero.</p>
+
+        <p>The useful reading of a timestamp is comparative. If two samples from the same loader family have timestamps ten days apart and identical imports and strings, that is a rebuild, not two campaigns. If a timestamp predates the first known sighting by three years while the code inside references a URL registered last month, the timestamp is wrong or forged, and that contradiction is the finding. If a sample's timestamp sits within a cluster of other samples from the same week, it is a pivot for pulling neighbours from a corpus.</p>
+
+        <h2 id="what-the-rich-header-records">What the Rich header records</h2>
+
+        <p>The Rich header is a block Microsoft's linker and libraries insert between the DOS stub and the PE header in binaries built with MSVC. It is not part of the PE specification, which is why it is loosely documented and why non-Microsoft toolchains, and some Microsoft ones, do not have it at all. Structurally it is a sequence of entries: a <code>DanS</code> marker, a 32-bit key, then a run of <code>(comp_id, count)</code> dwords ending with a <code>Rich</code> marker and the same key repeated. The ASCII <code>Rich</code> is easy to find in a hex editor; the entries before it are XORed with the key, so the literal bytes on disk look random until you decode them.</p>
+
+        <p>Each <code>comp_id</code> encodes two things: the product or tool identifier in the high 16 bits and the tool's build number in the low 16 bits. The <code>count</code> is how many times that tool object was linked in. A typical release binary has entries for the linker, the runtime libraries, the import library, maybe a resource compiler. The set of products and builds, and their counts, is a fingerprint of the exact toolchain permutation the developer had installed. Two binaries built on two machines with the same Visual Studio update and the same architecture will usually produce the same Rich entries. A binary built with a different toolset update will not.</p>
+
+        <h2 id="reading-the-rich-header-back">Reading the Rich header back</h2>
+
+        <p>Decoding is mechanical once you know where the header ends. Find the <code>Rich</code> signature, read the 4 bytes after it as the key, then XOR the dwords walking backwards from the signature until the result equals <code>DanS</code> (<code>0x536E6144</code> little-endian). What lies between <code>DanS</code> and <code>Rich</code> is the array of pairs. Each pair's first dword, XORed with the key, splits into <code>product_id = value &gt;&gt; 16</code> and <code>build_id = value &amp; 0xffff</code>.</p>
+
+<p><code>pe2yara</code> does that decode as part of parsing, produces a list of <code>product:build:count</code> triples, sorts them so the order in the file does not matter, joins them with newlines and hashes the result with SHA-256. The first 16 hex characters of that hash are what the tool calls <code>rich_id</code>, and they show up in <code>pe2yara info</code>, in the rule metadata, and anywhere a stable label for the toolchain mix is useful. Samples with the same <code>rich_id</code> were produced by the same set of tool bits with the same counts, which in practice means built with the same toolchain profile. Samples with different build numbers, even from the same Visual Studio major version, get different ids.</p>
+
+        <h2 id="rich-id-in-rule-meta">rich_id in rule meta</h2>
+
+        <p><code>pe2yara rule</code> writes four identifying facts into every generated rule's metadata: <code>sample_sha256</code>, <code>sample_size</code>, <code>imphash</code> and <code>rich_id</code>, plus <code>machine</code> and <code>date</code>. The SHA-256 identifies that exact file. The size and imphash describe its shape. The <code>rich_id</code> identifies the toolchain profile, and it is the field with the most reach: two samples can differ in size, strings and even imports and still share a <code>rich_id</code> if they came out of the same build environment. I use it in rule metadata as context for whoever reads the rule later, not as a match condition. Matching on <code>rich_id</code> in a YARA condition would fire on every binary from that toolchain, including clean software, which is the opposite of a useful rule.</p>
+
+<p>Where the id earns its keep is corpus work. If I have thirty samples from an intrusion and one of them has a <code>rich_id</code> seen on two unrelated samples from a previous campaign, that is a real pivot. The same build environment was used, which often means the same operator, the same builder VM, the same leaked copy of Visual Studio. It does not mean the same actor with certainty, and it does not mean the same malware family, but it is a thread worth pulling. Conversely, two samples from the same family with different <code>rich_id</code> values mean the builder was moved or updated, not that the second sample is unrelated.</p>
+
+        <h2 id="grouping-without-lying-to-yourself">Grouping without lying to yourself</h2>
+
+        <p>The Rich header is popular enough that legitimate software produces huge clusters. Visual Studio's own runtime installers, game launchers, Qt applications, Python extensions, every small tool compiled with the same community edition of Visual Studio on a default machine share a handful of common toolchain profiles. A <code>rich_id</code> that matches half the clean binaries in a corpus is a common MSVC install, not a family. That is why the id should be a grouping key and never a verdict: pull the group, then look at strings, imports, signing, resources and behaviour to decide what is in it.</p>
+
+        <p>The same applies to the timestamp. If forty samples all share a timestamp to the second, they were either built together in a batch, or the timestamp is deterministic or forged. Both are facts about the build pipeline, and both are useful. Neither says which operator pressed the button. I have seen a timestamp cluster attributed to a single actor turn out to be one hosting provider's build image, shared by several unrelated operations, and I have seen a forged 1992 timestamp on a 2026 sample taken at face value because it was consistent with the delivery chain's age.</p>
+
+        <h2 id="what-neither-field-can-tell-you">What neither field can tell you</h2>
+
+        <p>Neither attribute identifies a person. Neither one is a signature. Both are written by software, both can be changed by anyone who cares, and the Rich header can even be stripped or deliberately forged with public tools. A timestamp is not proof of when something was written. A Rich header is not proof of where or by whom. What they give you is a cheap, stable way to sort a pile of binaries into cohorts that probably share a build process, and a contradiction when a field disagrees with everything else in the file.</p>
+
+        <p>That is how I use them: timestamp for ordering and contradiction, <code>rich_id</code> for grouping and pivoting, both recorded in rule metadata so the next analyst has the same facts, and both kept well away from any sentence that claims attribution. The sample's code still has to answer for what it does.</p>
+      </div>
+
+      <footer class="post-end">
+        <p>Inspect timestamps, Rich headers and rules with <a href="https://github.com/avsr-dev/pe2yara">pe2yara</a>. Triage in one pass: <a href="https://github.com/avsr-dev/coldpage">coldpage</a>.</p>
+        <nav class="post-nav" aria-label="More posts">
+          <div><span>Previous post</span><a href="/writing/packed-net-loaders-and-the-limits-of-reading-statically.html">Packed .NET loaders and the limits of reading statically</a></div>
+          <div><span>Next post</span><a href="/writing/what-actually-changed-between-two-loader-builds.html">What actually changed between two loader builds</a></div>
+        </nav>
+      </footer>
+    </article>
+  </main>
+
+  <footer class="site-footer" id="contact">
+    <div class="wrap row">
+      <div class="label"><h2>Contact</h2></div>
+      <div class="main">
+        <a class="mail" href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a>
+        <p>Email is best, in English or French.</p>
+        <ul>
+          <li><a href="https://github.com/avsr-dev" rel="me">github.com/avsr-dev</a></li>
+          <li><a href="https://infosec.exchange/@avsr" rel="me">@avsr@infosec.exchange</a></li>
+          <li><a href="https://linkedin.com/in/adrien-vasseur-re" rel="me">LinkedIn</a></li>
+        </ul>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

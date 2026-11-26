@@ -6,10 +6,22 @@
     <atom:link href="https://avsr.dev/feed.xml" rel="self" type="application/rss+xml"/>
     <description>Malware analysis notes by Adrien Vasseur (avsr): loaders, hashed imports, StealC, BYOVD and YARA rules.</description>
     <language>en</language>
-    <lastBuildDate>Thu, 22 Oct 2026 09:30:00 +0200</lastBuildDate>
+    <lastBuildDate>Thu, 26 Nov 2026 09:30:00 +0100</lastBuildDate>
     <generator>hand-written</generator>
     <managingEditor>adrien.avsr.dev@gmail.com (Adrien Vasseur)</managingEditor>
     <webMaster>adrien.avsr.dev@gmail.com (Adrien Vasseur)</webMaster>
+
+    <item>
+      <title>PE timestamps and Rich headers: useful, not proof</title>
+      <link>https://avsr.dev/writing/pe-timestamps-and-rich-headers-useful-not-proof.html</link>
+      <guid isPermaLink="true">https://avsr.dev/writing/pe-timestamps-and-rich-headers-useful-not-proof.html</guid>
+      <pubDate>Thu, 26 Nov 2026 09:30:00 +0100</pubDate>
+      <dc:creator>Adrien Vasseur</dc:creator>
+      <category>pe</category>
+      <category>timestamps</category>
+      <category>attribution</category>
+      <description>The COFF timestamp and the Rich header are good pivots for grouping builds and spotting toolchains. Neither is a source of truth, and treating them as attribution is how investigations go sideways.</description>
+    </item>
 
     <item>
       <title>Packed .NET loaders and the limits of reading statically</title>

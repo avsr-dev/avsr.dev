@@ -6,7 +6,8 @@
   <title>StealC v3 notes: statically unpacking the DLL side - avsr.dev</title>
   <meta name="description" content="One export, one high-entropy blob, one RC4 routine. Carving the stage-2 module out of a StealC v3 DLL without opening a debugger, and reading its config, C2 protocol and browser grabbers.">
   <link rel="canonical" href="https://avsr.dev/writing/stealc-v3-static-unpacking-the-dll-side.html">
-  <meta name="theme-color" content="#0a0d11">
+  <meta name="theme-color" content="#e8eaed" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#23272e" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="avsr.dev - writing" href="/feed.xml">
   <meta property="og:type" content="article">
@@ -15,39 +16,58 @@
   <meta property="og:url" content="https://avsr.dev/writing/stealc-v3-static-unpacking-the-dll-side.html">
   <meta property="og:site_name" content="avsr.dev">
   <meta property="article:published_time" content="2026-02-18">
+  <link rel="preload" href="/assets/fonts/plex-sans-var.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/assets/style.css">
+  <script type="module" src="/assets/post.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header class="site-header">
-    <div class="wrap header-inner">
-      <a class="brand" href="/">avsr<span>.dev</span></a>
-      <nav aria-label="Primary">
+    <div class="wrap row">
+      <a class="brand" href="/">Adrien Vasseur</a>
+      <nav class="main" aria-label="Primary">
         <a href="/writing/" aria-current="page">Writing</a>
         <a href="/about.html">About</a>
-        <a href="/feed.xml">RSS</a>
         <a href="https://github.com/avsr-dev" rel="me">GitHub</a>
+        <a href="/feed.xml">RSS</a>
       </nav>
     </div>
   </header>
 
   <main id="main" class="wrap">
     <article class="post">
-      <p class="kicker"><a href="/writing/">Writing</a> · 2026-02-18</p>
-      <h1 class="post-title">StealC v3 notes: statically unpacking the DLL side</h1>
-      <p class="lede">One export, one high-entropy blob, one RC4 routine. The StealC v3 loader DLL does almost nothing in the open - it hands a packed module to a single entry point. Everything interesting happens after that, and none of it needs a debugger.</p>
-      <p class="post-meta">Adrien Vasseur · approx. 12 min read · <a href="https://github.com/avsr-dev/coldpage">coldpage</a> · <a href="https://github.com/avsr-dev/pe2yara">pe2yara</a></p>
+      <header class="post-head">
+        <h1>StealC v3 notes: statically unpacking the DLL side</h1>
+        <p>One export, one high-entropy blob, one RC4 routine. The StealC v3 loader DLL does almost nothing in the open - it hands a packed module to a single entry point. Everything interesting happens after that, and none of it needs a debugger.</p>
+      </header>
+
+      <aside class="post-side">
+        <p class="post-meta"><time datetime="2026-02-18">2026-02-18</time><br>12 min read</p>
+        <details class="toc">
+          <summary>Contents</summary>
+          <ol>
+            <li><a href="#first-look-with-coldpage">First look with coldpage</a></li>
+            <li><a href="#carving-the-embedded-pe">Carving the embedded PE</a></li>
+            <li><a href="#finding-the-rc4-routine">Finding the RC4 routine</a></li>
+            <li><a href="#reading-the-config">Reading the config</a></li>
+            <li><a href="#what-the-stealer-actually-grabs">What the stealer actually grabs</a></li>
+            <li><a href="#static-unpack-in-one-go">Static unpack in one go</a></li>
+            <li><a href="#rule-surface">Rule surface</a></li>
+            <li><a href="#indicators">Indicators</a></li>
+          </ol>
+        </details>
+      </aside>
 
       <div class="prose">
         <p>StealC has been around in one form or another since 2023 and the v3 builds that started turning up in French-language malvertising chains in January follow the same division of labour as the earlier ones: a small loader, and a browser stealer that does the actual damage. The loader arrives as a DLL, sometimes side-loaded next to a signed binary, sometimes dropped by a PowerShell stager and started with <code>rundll32</code> or <code>regsvr32</code>. In this sample the delivery document is unremarkable; the interesting part is the DLL.</p>
 
         <p>Everything below is static. I did not run it, I did not emulate it, and I did not need a debugger. The whole unpack is a few dozen lines of Python and the bytes on disk.</p>
 
-        <h2>First look with coldpage</h2>
+        <h2 id="first-look-with-coldpage">First look with coldpage</h2>
 
         <p>Start with the <a href="https://github.com/avsr-dev/coldpage">coldpage</a> report. It is deliberately plain - hashes, entropy, PE structure, embedded objects, indicators - but it is enough to tell you which door to open.</p>
 
-<pre><code>$ coldpage stealc_v3_loader.dll --strings
+<pre data-lang="console"><code>$ coldpage stealc_v3_loader.dll --strings
 file       stealc_v3_loader.dll
 size       294912 bytes
 type       PE32+ (DLL)
@@ -81,11 +101,11 @@ strings    412 extracted (showing 200)</code></pre>
 
         <p>The overlay PE explains the entropy: the loader stub decrypts the embedded module into pre-allocated memory and jumps to its export. The stub itself is small - the rest of the high entropy in <code>.text</code> is encrypted code that belongs to the stage-2 module, wrapped inside the outer file for no practical reason except to make signature writers' lives harder.</p>
 
-        <h2>Carving the embedded PE</h2>
+        <h2 id="carving-the-embedded-pe">Carving the embedded PE</h2>
 
         <p>An embedded PE image in an overlay is usually a complete mapped image - sections already expanded to their virtual offsets, ready to be copied to a base address rather than loaded by <code>LoadLibrary</code>. The header at <code>0x18a00</code> is a normal <code>MZ</code>/<code>PE</code> header, so the bounds are straightforward: read <code>SizeOfImage</code> from the optional header and slice that many bytes.</p>
 
-<pre><code>import pefile
+<pre data-lang="py"><code>import pefile
 from pathlib import Path
 
 loader = Path("stealc_v3_loader.dll").read_bytes()
@@ -102,13 +122,13 @@ print(len(stage2), hex(pe.OPTIONAL_HEADER.AddressOfEntryPoint))</code></pre>
 
         <p>The key does not live in the embedded image. It is at the end of the loader's own <code>.rdata</code>, and the way to find it is by following the call: the stub in the outer DLL that handles the overlay points at the embedded export, and the first thing that export does is locate a 32-byte buffer in the outer module via <code>GetModuleHandleA(NULL)</code> / <code>GetProcAddress</code> pattern. In this family the key is stored as four 8-byte constants and assembled at runtime by XOR with a per-build seed - which sounds clever and is, in practice, a 64-byte slice you can copy out of <code>.rdata</code> after one pass through the stub.</p>
 
-        <h2>Finding the RC4 routine</h2>
+        <h2 id="finding-the-rc4-routine">Finding the RC4 routine</h2>
 
         <p>You do not need to know the key algorithmically to find the routine. RC4 has a shape that survives every refactor: an initialisation loop that fills <code>0..255</code>, a KSA loop of 256 iterations that swaps entries using <code>j = (j + S[i] + key[i % keylen]) &amp; 0xFF</code>, and a PRGA loop that does the same swap and XORs with the data. In compiled x64 it is usually two tight loops around <code>0x100</code>. In IDA, search the decrypted-looking function for <code>mov ... 100h</code> and look at the surrounding code; or just open the function in Hex-Rays and read the C.</p>
 
         <p>The encrypted block sits in the last section of <code>stage2.bin</code>. The routine decrypts it in place and then calls into it. The call target is the first byte of the decrypted region. Once you have the key slice, the decryption is twenty lines of Python:</p>
 
-<pre><code>def rc4(key: bytes, data: bytes) -&gt; bytes:
+<pre data-lang="py"><code>def rc4(key: bytes, data: bytes) -&gt; bytes:
     s = list(range(256))
     j = 0
     for i in range(256):
@@ -125,13 +145,13 @@ print(len(stage2), hex(pe.OPTIONAL_HEADER.AddressOfEntryPoint))</code></pre>
 
         <p>The decrypted block starts with a length-prefixed configuration blob, followed by a second-stage module that is still compressed. The config is the part with the strings in it - the module behind it is just more code, and the interesting question is what the stealer was told to steal and where it was told to send it.</p>
 
-        <h2>Reading the config</h2>
+        <h2 id="reading-the-config">Reading the config</h2>
 
         <p>The blob is small and has a fixed layout: a 4-byte count, then count length-prefixed UTF-8 strings, then a second table of binary values (a build identifier, flags, the Telegram bot token or SQLite receive mode depending on the build). In this sample the first table contains the campaign tag, a gateway URL, a fallback URL, and the name of the folder the stealer writes its archive to. The URLs are stored encrypted with a single-byte XOR - the key is the first byte of the blob, or in some builds the low byte of the build identifier - and the command lines in the second table are plain text.</p>
 
         <p>What comes out of the config is what you need for detection: a C2 endpoint, a campaign tag, and the parameter names (like <code>type</code>, <code>hwid</code>, <code>build</code>) that the stealer appends to its exfiltration requests. Those are far more durable anchors than the sample hash: the stealer author changes a URL by changing the config, but the request grammar and the string table stay.</p>
 
-        <h2>What the stealer actually grabs</h2>
+        <h2 id="what-the-stealer-actually-grabs">What the stealer actually grabs</h2>
 
         <p>Reading the decrypted module's strings (the part that remains visible after the config layer is peeled) gives the target list almost verbatim. It is the usual browser-stealer crop:</p>
 
@@ -145,13 +165,13 @@ print(len(stage2), hex(pe.OPTIONAL_HEADER.AddressOfEntryPoint))</code></pre>
 
         <p>None of that is novel. StealC is what it is because it is cheap and maintained, not because it is clever. The interesting part for a detection engineer is how little of it needs to happen in-process: the browser databases are read with plain <code>CreateFileW</code>/<code>CopyFileW</code>, the DPAPI unwrap is a single <code>CryptUnprotectData</code> call, and the HTTP exfiltration is a plain <code>WinHttpSendRequest</code> with a multipart body. Those are four anchors that survive every config change.</p>
 
-        <h2>Static unpack in one go</h2>
+        <h2 id="static-unpack-in-one-go">Static unpack in one go</h2>
 
         <p>Between the outer DLL and the embedded module there are three layers: the overlay image, the RC4-encrypted block, and the XOR-obfuscated config. None of them requires running code. The whole pipeline fits in a script: carve the overlay PE, slice <code>SizeOfImage</code>, match the RC4 routine to locate the encrypted section (or simply try every 32-byte window of the outer module's <code>.rdata</code> as a key until the decrypted block starts with a plausible length), decrypt, parse the config, XOR the strings, and dump the result.</p>
 
         <p>The point of doing it this way is not purity. A stealer is built to run on a victim's desktop, and a sandbox that executes it gives the sample the chance to detect the sandbox and stop. A static unpack cannot be detected: the bytes are the bytes, and the config that comes out is the config the builder generated. The only cost is that you have to read assembly.</p>
 
-        <h2>Rule surface</h2>
+        <h2 id="rule-surface">Rule surface</h2>
 
         <p>What does a rule get anchored on after all this? Three things survive a rebuild:</p>
 
@@ -163,33 +183,33 @@ print(len(stage2), hex(pe.OPTIONAL_HEADER.AddressOfEntryPoint))</code></pre>
 
         <p>The rule repository has the third one already - <code>stealer_chromium_credential_store_access</code> and <code>stealer_telegram_tdata_grabber</code> in <code>stealers.yar</code>. The first two are the kind of thing <a href="https://github.com/avsr-dev/pe2yara">pe2yara</a> is for: point it at <code>stage2.bin</code> after the unpack and it builds a starting rule from the exports, sections and scored strings, which you then tighten by hand.</p>
 
-        <h2>Indicators</h2>
+        <h2 id="indicators">Indicators</h2>
 
         <p>Sample <code>stealc_v3_loader.dll</code>, SHA-256 <code>8be9998debf8770d7a05ef2eb753ae8ca42dd6789fea0aaaf491da9f904a7864</code>. Compiled 2026-01-29 11:42:18 UTC. Overlay 103,424 bytes at <code>0x18a00</code>; embedded PE at <code>0x18a00</code>, <code>SizeOfImage</code> 0x18000. Export <code>entry</code>. Config layer: 4-byte count, length-prefixed UTF-8, single-byte XOR. The decrypted config is not reproduced here - the gateway is already dead and the campaign tag is in the private notes.</p>
       </div>
 
-      <footer class="post-footer">
-        <p>Adrien Vasseur - reverse engineer &amp; malware analyst, Lyon. <a href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a> · <a href="https://infosec.exchange/@avsr">@avsr@infosec.exchange</a></p>
+      <footer class="post-end">
         <p>Tools used here: <a href="https://github.com/avsr-dev/coldpage">coldpage</a>, <a href="https://github.com/avsr-dev/pe2yara">pe2yara</a>, <a href="https://github.com/avsr-dev/yara-rules">yara-rules</a>.</p>
+        <nav class="post-nav" aria-label="More posts">
+          <div><span>Previous post</span><a href="/writing/yara-is-a-scalpel.html">YARA is a scalpel: 12 high-signal rules from a Pikabot sample</a></div>
+          <div><span>Next post</span><a href="/writing/from-a-squeaky-driver-to-a-terminated-process.html">From a squeaky driver to a terminated process: tracing a BYOVD attempt</a></div>
+        </nav>
       </footer>
     </article>
-
-    <nav class="post-nav" aria-label="More posts">
-      <a href="/writing/yara-is-a-scalpel.html">
-        <span class="dir">← Previous</span>
-        <span class="t">YARA is a scalpel: 12 high-signal rules from a Pikabot sample</span>
-      </a>
-      <a class="next" href="/writing/from-a-squeaky-driver-to-a-terminated-process.html">
-        <span class="dir">Next post →</span>
-        <span class="t">From a squeaky driver to a terminated process: tracing a BYOVD attempt</span>
-      </a>
-    </nav>
   </main>
 
-  <footer class="site-footer">
-    <div class="wrap footer-inner">
-      <p>Adrien Vasseur - reverse engineer &amp; malware analyst, Lyon.</p>
-      <p><a href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a> · <a href="https://github.com/avsr-dev" rel="me">github.com/avsr-dev</a> · <a href="https://infosec.exchange/@avsr" rel="me">@avsr@infosec.exchange</a> · <a href="/feed.xml">RSS</a></p>
+  <footer class="site-footer" id="contact">
+    <div class="wrap row">
+      <div class="label"><h2>Contact</h2></div>
+      <div class="main">
+        <a class="mail" href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a>
+        <p>Email is best, in English or French.</p>
+        <ul>
+          <li><a href="https://github.com/avsr-dev" rel="me">github.com/avsr-dev</a></li>
+          <li><a href="https://infosec.exchange/@avsr" rel="me">@avsr@infosec.exchange</a></li>
+          <li><a href="https://linkedin.com/in/adrien-vasseur-re" rel="me">LinkedIn</a></li>
+        </ul>
+      </div>
     </div>
   </footer>
 </body>

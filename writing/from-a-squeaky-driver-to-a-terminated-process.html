@@ -6,7 +6,8 @@
   <title>From a squeaky driver to a terminated process: tracing a BYOVD attempt - avsr.dev</title>
   <meta name="description" content="A valid 2012 signature and nothing worth flagging. How a loader used an old signed driver to strip a process's protection, and how to trace it from the service key to the IOCTL that did the killing.">
   <link rel="canonical" href="https://avsr.dev/writing/from-a-squeaky-driver-to-a-terminated-process.html">
-  <meta name="theme-color" content="#0a0d11">
+  <meta name="theme-color" content="#e8eaed" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#23272e" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="avsr.dev - writing" href="/feed.xml">
   <meta property="og:type" content="article">
@@ -15,35 +16,51 @@
   <meta property="og:url" content="https://avsr.dev/writing/from-a-squeaky-driver-to-a-terminated-process.html">
   <meta property="og:site_name" content="avsr.dev">
   <meta property="article:published_time" content="2026-03-19">
+  <link rel="preload" href="/assets/fonts/plex-sans-var.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/assets/style.css">
+  <script type="module" src="/assets/post.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header class="site-header">
-    <div class="wrap header-inner">
-      <a class="brand" href="/">avsr<span>.dev</span></a>
-      <nav aria-label="Primary">
+    <div class="wrap row">
+      <a class="brand" href="/">Adrien Vasseur</a>
+      <nav class="main" aria-label="Primary">
         <a href="/writing/" aria-current="page">Writing</a>
         <a href="/about.html">About</a>
-        <a href="/feed.xml">RSS</a>
         <a href="https://github.com/avsr-dev" rel="me">GitHub</a>
+        <a href="/feed.xml">RSS</a>
       </nav>
     </div>
   </header>
 
   <main id="main" class="wrap">
     <article class="post">
-      <p class="kicker"><a href="/writing/">Writing</a> · 2026-03-19</p>
-      <h1 class="post-title">From a squeaky driver to a terminated process: tracing a BYOVD attempt</h1>
-      <p class="lede">A signed driver from 2012, dropped by a loader with no other purpose in life than killing an endpoint agent. The whole chain is visible in four places: the service key, the driver-load event, the device handle and the IOCTL.</p>
-      <p class="post-meta">Adrien Vasseur · approx. 12 min read · <a href="https://github.com/avsr-dev/yara-rules">yara-rules</a></p>
+      <header class="post-head">
+        <h1>From a squeaky driver to a terminated process: tracing a BYOVD attempt</h1>
+        <p>A signed driver from 2012, dropped by a loader with no other purpose in life than killing an endpoint agent. The whole chain is visible in four places: the service key, the driver-load event, the device handle and the IOCTL.</p>
+      </header>
+
+      <aside class="post-side">
+        <p class="post-meta"><time datetime="2026-03-19">2026-03-19</time><br>12 min read</p>
+        <details class="toc">
+          <summary>Contents</summary>
+          <ol>
+            <li><a href="#the-chain-in-four-steps">The chain, in four steps</a></li>
+            <li><a href="#what-the-telemetry-shows">What the telemetry shows</a></li>
+            <li><a href="#the-loaders-ioctl-call">The loader's IOCTL call</a></li>
+            <li><a href="#detecting-it">Detecting it</a></li>
+            <li><a href="#cleanup-and-aftermath">Cleanup and aftermath</a></li>
+          </ol>
+        </details>
+      </aside>
 
       <div class="prose">
         <p>The alert came from an endpoint that went quiet halfway through an incident: an agent stopped reporting, the process was gone, no crash dump, no Windows Error Reporting entry. A process that disappears cleanly without crashing is either a legitimate uninstall or a <code>TerminateProcess</code> from something with enough privilege - and if the process is protected, something in the kernel had to help. This one was the second kind.</p>
 
         <p>The box was a Windows 11 workstation on an isolated segment. The only inbound vector that week was a phishing wave with a PowerShell stager inside an HTA, which dropped a loader under <code>%ProgramData%</code> and created a service. That loader is the thing worth reading, and it uses the oldest trick in the anti-EDR book: bring your own vulnerable driver.</p>
 
-        <h2>The chain, in four steps</h2>
+        <h2 id="the-chain-in-four-steps">The chain, in four steps</h2>
 
         <ol>
           <li><strong>Drop the driver.</strong> The loader writes <code>RTCore64.sys</code> to <code>C:\Windows\System32\Drivers\</code>. The driver is a real, validly signed MSI Afterburner component from 2012 - the kind Microsoft now ships on the vulnerable-driver blocklist - and it is not flagged by signature checks because the signature is genuine.</li>
@@ -54,7 +71,7 @@
 
         <p>None of this needed a memory exploit. No memory corruption, no crashing the kernel. The driver signed the write and the loader supplied the address.</p>
 
-        <h2>What the telemetry shows</h2>
+        <h2 id="what-the-telemetry-shows">What the telemetry shows</h2>
 
         <p>The incident was reconstructed after the fact, from Sysmon and the registry. Even a minimal config catches the first half; the second half needs a driver-load event and a bit of imagination.</p>
 
@@ -76,11 +93,11 @@
 
         <p>Second, the process-access request is the loudest signal on the host. <code>loader.exe</code> - an unsigned binary in <code>%ProgramData%</code> - asking for <code>PROCESS_TERMINATE</code> on the endpoint agent is not normal behavior under any policy. The driver call itself doesn't show up in user-mode telemetry beyond the device open; if you are going to catch the primitive before it lands, it will be at the service-creation or driver-load boundary.</p>
 
-        <h2>The loader's IOCTL call</h2>
+        <h2 id="the-loaders-ioctl-call">The loader's IOCTL call</h2>
 
         <p>The IOCTL format in this family is stable because it comes from the driver itself, not the loader. The loader only needs the device path, a struct, and <code>DeviceIoControl</code>. In pseudocode, reduced to the calls that matter:</p>
 
-<pre><code>HANDLE dev = CreateFileW(L"\\\\.\\RTCore64", GENERIC_READ | GENERIC_WRITE,
+<pre data-lang="c"><code>HANDLE dev = CreateFileW(L"\\\\.\\RTCore64", GENERIC_READ | GENERIC_WRITE,
                          0, NULL, OPEN_EXISTING, 0, NULL);
 
 struct {
@@ -93,11 +110,11 @@ DeviceIoControl(dev, 0x80002048, &amp;request, sizeof(request),
 
         <p>That one call is the entire vulnerability: the driver trusts the caller's <code>Offset</code>. Everything else - which field of <code>EPROCESS</code> to clear, whether to patch <code>PspTerminateProcess</code> or drop the process's <code>PsProtectedSigner</code> bits - is the loader's business and changes from sample to sample. The device name and the IOCTL code do not: they are baked into <code>RTCore64.sys</code>, which is why a YARA rule and an EDR sensor can both look for them.</p>
 
-        <h2>Detecting it</h2>
+        <h2 id="detecting-it">Detecting it</h2>
 
         <p>On the driver side, <code>0x80002048</code> and <code>\Device\RTCore64</code> are constants of this specific driver, well documented since 2019. On the loader side the anchor that has aged best is less exotic: the loader has to ship the driver bytes somewhere, and the strings <code>RTCore64.sys</code> and <code>\\.\RTCore64</code> usually appear either as literals or as wide strings inside the dropper, along with the service-creation API. A small rule for the dropper:</p>
 
-<pre><code>import "pe"
+<pre data-lang="yara"><code>import "pe"
 
 rule byovd_rtcore64_dropper
 {
@@ -133,32 +150,34 @@ rule byovd_rtcore64_dropper
 
         <p>It is not a family rule - plenty of security tooling and game tweakers touch Afterburner drivers - but combined with a service-install event from a non-Program Files path it is enough to open a ticket. The heavier half of the defense is not YARA at all: enable Microsoft's vulnerable-driver blocklist (and HVCI where the fleet allows it), ship Sysmon event 6 with signature and hash fields, and alert on kernel-driver service installs from temporary directories.</p>
 
-        <h2>Cleanup and aftermath</h2>
+        <h2 id="cleanup-and-aftermath">Cleanup and aftermath</h2>
 
         <p>The endpoint agent was reinstalled and the box reimaged; the driver service was deleted (<code>sc delete RTCore64</code>) and the dropped files removed during IR, long after the damage. The incident write-up is short: one host, no lateral movement, no exfiltration. The interesting outcome is the detection gap: the 7045 event was collected but not alerted, and the Sysmon 6 event was not configured at all. Both were fixed the following week.</p>
 
         <p>The borrower of the driver was a commodity loader; the technique is not. The same four steps - drop, service, device, IOCTL - show up with other signed drivers whenever a new one hits the blocklist. The driver changes; the shape of the telemetry remains the same. That is what the rule and the SIEM pair are built around, and that is the part worth remembering.</p>
       </div>
 
-      <footer class="post-footer">
-        <p>Adrien Vasseur - reverse engineer &amp; malware analyst, Lyon. <a href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a> · <a href="https://infosec.exchange/@avsr">@avsr@infosec.exchange</a></p>
+      <footer class="post-end">
         <p>Rules: <a href="https://github.com/avsr-dev/yara-rules">github.com/avsr-dev/yara-rules</a>. Triage before opening: <a href="https://github.com/avsr-dev/coldpage">coldpage</a>.</p>
+        <nav class="post-nav" aria-label="More posts">
+          <div><span>Previous post</span><a href="/writing/stealc-v3-static-unpacking-the-dll-side.html">StealC v3 notes: statically unpacking the DLL side</a></div>
+        </nav>
       </footer>
     </article>
-
-    <nav class="post-nav" aria-label="More posts">
-      <a href="/writing/stealc-v3-static-unpacking-the-dll-side.html">
-        <span class="dir">← Previous</span>
-        <span class="t">StealC v3 notes: statically unpacking the DLL side</span>
-      </a>
-      <span></span>
-    </nav>
   </main>
 
-  <footer class="site-footer">
-    <div class="wrap footer-inner">
-      <p>Adrien Vasseur - reverse engineer &amp; malware analyst, Lyon.</p>
-      <p><a href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a> · <a href="https://github.com/avsr-dev" rel="me">github.com/avsr-dev</a> · <a href="https://infosec.exchange/@avsr" rel="me">@avsr@infosec.exchange</a> · <a href="/feed.xml">RSS</a></p>
+  <footer class="site-footer" id="contact">
+    <div class="wrap row">
+      <div class="label"><h2>Contact</h2></div>
+      <div class="main">
+        <a class="mail" href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a>
+        <p>Email is best, in English or French.</p>
+        <ul>
+          <li><a href="https://github.com/avsr-dev" rel="me">github.com/avsr-dev</a></li>
+          <li><a href="https://infosec.exchange/@avsr" rel="me">@avsr@infosec.exchange</a></li>
+          <li><a href="https://linkedin.com/in/adrien-vasseur-re" rel="me">LinkedIn</a></li>
+        </ul>
+      </div>
     </div>
   </footer>
 </body>

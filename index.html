@@ -6,7 +6,8 @@
   <title>Adrien Vasseur - reverse engineer &amp; malware analyst</title>
   <meta name="description" content="Adrien Vasseur (avsr) - independent reverse engineer and malware analyst in Lyon. Windows loaders, info-stealers, C2 protocols, YARA rules and open-source analysis tools.">
   <link rel="canonical" href="https://avsr.dev/">
-  <meta name="theme-color" content="#0a0d11">
+  <meta name="theme-color" content="#e8eaed" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#23272e" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="avsr.dev - writing" href="/feed.xml">
   <meta property="og:type" content="website">
@@ -14,123 +15,136 @@
   <meta property="og:description" content="I take apart Windows loaders, info-stealers and RATs, rebuild their C2 protocols, and turn the findings into detection logic and open-source tooling.">
   <meta property="og:url" content="https://avsr.dev/">
   <meta property="og:site_name" content="avsr.dev">
+  <link rel="preload" href="/assets/fonts/plex-sans-var.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/assets/style.css">
+  <script type="module" src="/assets/lookup.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header class="site-header">
-    <div class="wrap header-inner">
-      <a class="brand" href="/">avsr<span>.dev</span></a>
-      <nav aria-label="Primary">
+    <div class="wrap row">
+      <a class="brand" href="/">Adrien Vasseur</a>
+      <nav class="main" aria-label="Primary">
         <a href="/writing/">Writing</a>
         <a href="/about.html">About</a>
-        <a href="/feed.xml">RSS</a>
         <a href="https://github.com/avsr-dev" rel="me">GitHub</a>
+        <a href="/feed.xml">RSS</a>
       </nav>
     </div>
   </header>
 
   <main id="main" class="wrap">
-    <section class="hero">
-      <img class="hero-avatar" src="/assets/avatar.svg" width="112" height="112" alt="AV monogram - Adrien Vasseur">
-      <div>
-        <p class="eyebrow">avsr.dev · Lyon, France</p>
-        <h1>Adrien Vasseur</h1>
-        <p class="tagline"><strong>Reverse engineer &amp; malware analyst.</strong> I take apart Windows loaders, info-stealers and RATs, rebuild their C2 protocols, and turn the findings into detection logic and open-source tooling.</p>
-        <div class="hero-links">
-          <a class="btn primary" href="/writing/">Read the writing</a>
-          <a class="btn" href="https://github.com/avsr-dev" rel="me">github.com/avsr-dev</a>
-          <a class="btn" href="https://infosec.exchange/@avsr" rel="me">@avsr@infosec.exchange</a>
-          <a class="btn" href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a>
-        </div>
+    <section class="row intro">
+      <div class="main">
+        <h1>I take Windows malware apart for a living.</h1>
+        <p>Reverse engineer and malware analyst in Lyon. I unpack loaders, <span class="nb">info-stealers</span> and RATs, rebuild their C2 protocols, and turn the findings into detection logic and open-source tooling.</p>
       </div>
     </section>
 
-    <section class="section" aria-labelledby="tools-title">
-      <div class="section-head">
-        <h2 id="tools-title">Tools</h2>
-        <a class="more" href="https://github.com/avsr-dev">all repos →</a>
+    <section class="row" aria-labelledby="lookup-title">
+      <div class="label">
+        <h2 id="lookup-title">Hash lookup</h2>
+        <p>Loaders hide their imports behind hashes. Paste a constant to get the name back, or type a name to get its hashes. Same algorithms as <a href="https://github.com/avsr-dev/loaderlens">loaderlens</a>, computed in your browser.</p>
       </div>
-      <div class="tool-grid">
-        <article class="tool-card">
-          <div class="tool-top">
-            <a class="tool-name" href="https://github.com/avsr-dev/pe2yara">pe2yara</a>
-            <span class="tool-lang">Python</span>
-          </div>
-          <p class="tool-desc">Generate a YARA rule from a PE - imports, scored strings, PE metadata, Rich header - and cluster samples by string and import similarity.</p>
-        </article>
-        <article class="tool-card">
-          <div class="tool-top">
-            <a class="tool-name" href="https://github.com/avsr-dev/loaderlens">loaderlens</a>
-            <span class="tool-lang">IDA Pro · Python</span>
-          </div>
-          <p class="tool-desc">IDA Pro plugin that resolves hashed WinAPI imports - ROR13, FNV-1a 32/64, CRC32, djb2 - and comments the resolved calls in place.</p>
-        </article>
-        <article class="tool-card">
-          <div class="tool-top">
-            <a class="tool-name" href="https://github.com/avsr-dev/coldpage">coldpage</a>
-            <span class="tool-lang">Go</span>
-          </div>
-          <p class="tool-desc">Static triage CLI for suspicious files: hashes, entropy, PE structure, imports, embedded objects and network/host indicators.</p>
-        </article>
-        <article class="tool-card">
-          <div class="tool-top">
-            <a class="tool-name" href="https://github.com/avsr-dev/yara-rules">yara-rules</a>
-            <span class="tool-lang">YARA</span>
-          </div>
-          <p class="tool-desc">High-signal hunting rules for loaders, stealers, RATs and armed documents. Every rule carries its source, limits and confidence.</p>
-        </article>
-      </div>
+      <form class="main lookup">
+        <label for="q">Constant or export name</label>
+        <input id="q" value="0x91afca54" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <output for="q"><b>kernel32.dll!VirtualAlloc</b><span>ror13_add of the name as written</span></output>
+        <table>
+          <thead>
+            <tr><th scope="col">Algorithm</th><th scope="col">As written</th><th scope="col">Lowercased</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">ror13_add</th><td><span class="hit">0x91afca54</span></td><td><span>0x91f1ca54</span></td></tr>
+            <tr><th scope="row">fnv1a32</th><td><span>0x03285501</span></td><td><span>0x0700da41</span></td></tr>
+            <tr><th scope="row">fnv1a64</th><td><span>0xfa55e32c9d72a921</span></td><td><span>0x8577739b2302d6e1</span></td></tr>
+            <tr><th scope="row">crc32</th><td><span>0x09ce0d4a</span></td><td><span>0xd03ef9b6</span></td></tr>
+            <tr><th scope="row">djb2</th><td><span>0x382c0f97</span></td><td><span>0x58dacbd7</span></td></tr>
+            <tr><th scope="row">djb2_xor</th><td><span>0x19fbbf49</span></td><td><span>0xda3d3c49</span></td></tr>
+          </tbody>
+        </table>
+        <p class="try">Try <button type="button">0x8b12d86c203e4225</button> <button type="button">NtUnmapViewOfSection</button> <button type="button">0EC0E4E8Eh</button></p>
+      </form>
     </section>
 
-    <section class="section" aria-labelledby="writing-title">
-      <div class="section-head">
-        <h2 id="writing-title">Writing</h2>
-        <a class="more" href="/writing/">all posts →</a>
-      </div>
+    <section class="row" aria-labelledby="writing-title">
+      <div class="label"><h2 id="writing-title">Writing</h2></div>
+      <ol class="main entries">
+        <li class="lead">
+          <time datetime="2026-03-19">2026-03-19</time>
+          <div>
+            <h3><a href="/writing/from-a-squeaky-driver-to-a-terminated-process.html">From a squeaky driver to a terminated process: tracing a BYOVD attempt</a></h3>
+            <p>A valid 2012 signature and nothing worth flagging. How a loader used an old signed driver to strip a process's protection, and how to trace it from the service key to the IOCTL that did the killing.</p>
+          </div>
+        </li>
+        <li>
+          <time datetime="2026-02-18">2026-02-18</time>
+          <div>
+            <h3><a href="/writing/stealc-v3-static-unpacking-the-dll-side.html">StealC v3 notes: statically unpacking the DLL side</a></h3>
+          </div>
+        </li>
+        <li>
+          <time datetime="2026-01-22">2026-01-22</time>
+          <div>
+            <h3><a href="/writing/yara-is-a-scalpel.html">YARA is a scalpel: 12 high-signal rules from a Pikabot sample</a></h3>
+          </div>
+        </li>
+        <li>
+          <time datetime="2025-11-12">2025-11-12</time>
+          <div>
+            <h3><a href="/writing/dumping-a-ror13-import-table-without-running-the-loader.html">Dumping a ROR13 import table without running the loader</a></h3>
+          </div>
+        </li>
+      </ol>
+    </section>
 
-      <article class="post-item">
-        <time datetime="2026-03-19">2026-03-19</time>
-        <div>
-          <h3><a href="/writing/from-a-squeaky-driver-to-a-terminated-process.html">From a squeaky driver to a terminated process: tracing a BYOVD attempt</a></h3>
-          <p>A valid 2012 signature and nothing worth flagging. How a loader used an old signed driver to strip a process's protection, and how to trace it from the service key to the IOCTL that did the killing.</p>
-          <ul class="tags"><li>byovd</li><li>windows</li><li>incident-response</li></ul>
-        </div>
-      </article>
-
-      <article class="post-item">
-        <time datetime="2026-02-18">2026-02-18</time>
-        <div>
-          <h3><a href="/writing/stealc-v3-static-unpacking-the-dll-side.html">StealC v3 notes: statically unpacking the DLL side</a></h3>
-          <p>One export, one high-entropy blob, one RC4 routine. Carving the stage-2 module out of a StealC v3 DLL without opening a debugger, and reading its config, C2 protocol and browser grabbers.</p>
-          <ul class="tags"><li>stealc</li><li>unpacking</li><li>malware-analysis</li></ul>
-        </div>
-      </article>
-
-      <article class="post-item">
-        <time datetime="2026-01-22">2026-01-22</time>
-        <div>
-          <h3><a href="/writing/yara-is-a-scalpel.html">YARA is a scalpel: 12 high-signal rules from a Pikabot sample</a></h3>
-          <p>Anyone can turn IOCs into a rule. The craft is choosing anchors that survive the next rebuild and stay quiet on clean files - twelve rules, each with the evidence it was built on and what it will miss.</p>
-          <ul class="tags"><li>yara</li><li>pikabot</li><li>detection</li></ul>
-        </div>
-      </article>
-
-      <article class="post-item">
-        <time datetime="2025-11-12">2025-11-12</time>
-        <div>
-          <h3><a href="/writing/dumping-a-ror13-import-table-without-running-the-loader.html">Dumping a ROR13 import table without running the loader</a></h3>
-          <p>A 47 KB second-stage loader resolved every API through a ROR13 table and imported exactly one function. How to read the table straight out of the binary and name every entry.</p>
-          <ul class="tags"><li>loaders</li><li>ror13</li><li>ida</li></ul>
-        </div>
-      </article>
+    <section class="row" aria-labelledby="tools-title">
+      <div class="label"><h2 id="tools-title">Tools</h2></div>
+      <ul class="main entries tools">
+        <li>
+          <h3><a href="https://github.com/avsr-dev/loaderlens">loaderlens</a></h3>
+          <div>
+            <p>IDA Pro plugin that resolves hashed WinAPI imports (ROR13, FNV-1a 32/64, CRC32, djb2) and comments the resolved calls in place.</p>
+            <pre><code>python -m loaderlens_core 0xec0e4e8e 0x91afca54</code></pre>
+          </div>
+        </li>
+        <li>
+          <h3><a href="https://github.com/avsr-dev/pe2yara">pe2yara</a></h3>
+          <div>
+            <p>Generate a YARA rule from a PE: imports, scored strings, PE metadata, Rich header. Clusters samples by string and import similarity.</p>
+            <pre><code>pe2yara rule suspicious.exe -o rule.yar</code></pre>
+          </div>
+        </li>
+        <li>
+          <h3><a href="https://github.com/avsr-dev/coldpage">coldpage</a></h3>
+          <div>
+            <p>Static triage for suspicious files, in Go: hashes, entropy, PE structure, imports, embedded objects and network or host indicators.</p>
+            <pre><code>coldpage --json sample.exe &gt; sample.json</code></pre>
+          </div>
+        </li>
+        <li>
+          <h3><a href="https://github.com/avsr-dev/yara-rules">yara-rules</a></h3>
+          <div>
+            <p>High-signal hunting rules for loaders, stealers, RATs and armed documents. Every rule carries its source, limits and confidence.</p>
+            <pre><code>yara -r rules/ sample.exe</code></pre>
+          </div>
+        </li>
+      </ul>
     </section>
   </main>
 
-  <footer class="site-footer">
-    <div class="wrap footer-inner">
-      <p>Adrien Vasseur - reverse engineer &amp; malware analyst, Lyon.</p>
-      <p><a href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a> · <a href="https://github.com/avsr-dev" rel="me">github.com/avsr-dev</a> · <a href="https://infosec.exchange/@avsr" rel="me">@avsr@infosec.exchange</a> · <a href="/feed.xml">RSS</a></p>
+  <footer class="site-footer" id="contact">
+    <div class="wrap row">
+      <div class="label"><h2>Contact</h2></div>
+      <div class="main">
+        <a class="mail" href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a>
+        <p>Email is best, in English or French.</p>
+        <ul>
+          <li><a href="https://github.com/avsr-dev" rel="me">github.com/avsr-dev</a></li>
+          <li><a href="https://infosec.exchange/@avsr" rel="me">@avsr@infosec.exchange</a></li>
+          <li><a href="https://linkedin.com/in/adrien-vasseur-re" rel="me">LinkedIn</a></li>
+        </ul>
+      </div>
     </div>
   </footer>
 </body>

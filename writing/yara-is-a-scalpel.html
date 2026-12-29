@@ -6,7 +6,8 @@
   <title>YARA is a scalpel: 12 high-signal rules from a Pikabot sample - avsr.dev</title>
   <meta name="description" content="Anyone can turn IOCs into a YARA rule. The craft is choosing anchors that survive the next rebuild and stay quiet on clean files - twelve rules built from a Pikabot loader sample, each with its evidence and its limits.">
   <link rel="canonical" href="https://avsr.dev/writing/yara-is-a-scalpel.html">
-  <meta name="theme-color" content="#0a0d11">
+  <meta name="theme-color" content="#e8eaed" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#23272e" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="avsr.dev - writing" href="/feed.xml">
   <meta property="og:type" content="article">
@@ -15,28 +16,45 @@
   <meta property="og:url" content="https://avsr.dev/writing/yara-is-a-scalpel.html">
   <meta property="og:site_name" content="avsr.dev">
   <meta property="article:published_time" content="2026-01-22">
+  <link rel="preload" href="/assets/fonts/plex-sans-var.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/assets/style.css">
+  <script type="module" src="/assets/post.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header class="site-header">
-    <div class="wrap header-inner">
-      <a class="brand" href="/">avsr<span>.dev</span></a>
-      <nav aria-label="Primary">
+    <div class="wrap row">
+      <a class="brand" href="/">Adrien Vasseur</a>
+      <nav class="main" aria-label="Primary">
         <a href="/writing/" aria-current="page">Writing</a>
         <a href="/about.html">About</a>
-        <a href="/feed.xml">RSS</a>
         <a href="https://github.com/avsr-dev" rel="me">GitHub</a>
+        <a href="/feed.xml">RSS</a>
       </nav>
     </div>
   </header>
 
   <main id="main" class="wrap">
     <article class="post">
-      <p class="kicker"><a href="/writing/">Writing</a> · 2026-01-22</p>
-      <h1 class="post-title">YARA is a scalpel: 12 high-signal rules from a Pikabot sample</h1>
-      <p class="lede">Anyone can turn IOCs into a rule. The craft is choosing anchors that survive the next rebuild and stay quiet on clean files. Here are twelve rules built from one Pikabot loader sample - the evidence each stands on, and what it will miss.</p>
-      <p class="post-meta">Adrien Vasseur · approx. 11 min read · <a href="https://github.com/avsr-dev/yara-rules">yara-rules</a></p>
+      <header class="post-head">
+        <h1>YARA is a scalpel: 12 high-signal rules from a Pikabot sample</h1>
+        <p>Anyone can turn IOCs into a rule. The craft is choosing anchors that survive the next rebuild and stay quiet on clean files. Here are twelve rules built from one Pikabot loader sample - the evidence each stands on, and what it will miss.</p>
+      </header>
+
+      <aside class="post-side">
+        <p class="post-meta"><time datetime="2026-01-22">2026-01-22</time><br>11 min read</p>
+        <details class="toc">
+          <summary>Contents</summary>
+          <ol>
+            <li><a href="#what-the-sample-gave-me">What the sample gave me</a></li>
+            <li><a href="#the-rules">The rules</a></li>
+            <li><a href="#why-these-anchors-and-what-they-cost">Why these anchors, and what they cost</a></li>
+            <li><a href="#testing-not-guessing">Testing, not guessing</a></li>
+            <li><a href="#the-limits-stated-plainly">The limits, stated plainly</a></li>
+            <li><a href="#steal-a-workflow-not-just-the-rules">Steal a workflow, not just the rules</a></li>
+          </ol>
+        </details>
+      </aside>
 
       <div class="prose">
         <p>Every analyst has written a rule like this at some point: a SHA-256 in <code>meta</code>, three strings from the sample, a condition that is just the AND of them. It matches exactly one file - the one you already have - and then it stops mattering. The next rebuild renames the strings, moves the sections and the rule is dead. Worse, the sloppy version of the same habit - a single common string like <code>cmd.exe</code> - alerts on half of <code>System32</code>.</p>
@@ -45,7 +63,7 @@
 
         <p>These twelve come out of one Pikabot loader sample I pulled apart in January. For the write-up I am only naming the rule set; the sample hash is left out on purpose (it is in the private notes, and the rules do not depend on it). The rules live on their own in the post, but the format and the metadata schema mirror the <a href="https://github.com/avsr-dev/yara-rules">yara-rules</a> repository - every rule carries <code>author</code>, <code>date</code>, <code>description</code>, <code>source</code>, <code>limits</code>, <code>confidence</code> and <code>severity</code>, and the whole file compiles under <code>yara-python</code> 4.5.4.</p>
 
-        <h2>What the sample gave me</h2>
+        <h2 id="what-the-sample-gave-me">What the sample gave me</h2>
 
         <p>The loader is a pair of stages: a small dropper and a second stage with an embedded config.</p>
 
@@ -63,11 +81,11 @@
 
         <p>The pattern is a commodity loader that changes strings and configs between builds but keeps its skeleton. That determines the split: rules on the <em>skeleton</em> can be strict; rules on strings that marketers and builders rewrite have to be soft and combined with context.</p>
 
-        <h2>The rules</h2>
+        <h2 id="the-rules">The rules</h2>
 
         <p>All twelve are below, in a single file. They compile together with no warnings and no external dependencies beyond <code>import "pe"</code>.</p>
 
-        <pre><code>import "pe"
+<pre data-lang="yara"><code>import "pe"
 
 rule loader_peb_walk_x64 : loader
 {
@@ -303,7 +321,7 @@ rule loader_anti_debug_import_set : loader
         )
 }</code></pre>
 
-        <h2>Why these anchors, and what they cost</h2>
+        <h2 id="why-these-anchors-and-what-they-cost">Why these anchors, and what they cost</h2>
 
         <p>A rule is a bet on what the next build will not change. Those bets differ in how long they last, and the metadata is there to make that explicit rather than leaving it to whoever reads the alert at 3 a.m.</p>
 
@@ -330,45 +348,45 @@ rule loader_anti_debug_import_set : loader
 
         <p>The <code>low</code> rules are not useless. They are <em>context</em>. <code>loader_peb_walk_x64</code> on its own will hit honest software; paired with a PDB hit, a WinHTTP import set or a persistence string it turns a maybe into a yes. Rule scoring across a corpus is what makes low-confidence anchors pay off - a single low hit is a queue item, three low rules firing on the same file is a detection.</p>
 
-        <h2>Testing, not guessing</h2>
+        <h2 id="testing-not-guessing">Testing, not guessing</h2>
 
         <p>Every rule was compiled and run against synthetic samples before it went into the file: a minimal PE builder that emits a valid DOS/PE header, section table and optional header, with import descriptors written into the import directory and strings dropped into a data section. Positive samples prove the condition can actually fire and that the encoding matches (ASCII vs wide, case folding, regex separators). Negative samples - an empty file, a bare <code>MZ</code>, a PE with unrelated imports - prove nothing fires on junk. That is the same approach <code>tools/validate_rules.py</code> uses in the repo, and it is the cheapest insurance against the two silent failure modes: a rule that can never match because of a typo in a hex string, and a condition that fires on everything because a common string slipped in.</p>
 
         <p>The synthetic tests prove structure, not quality. Before these go anywhere near blocking, run them against a known-good corpus - <code>C:\Windows\System32</code>, <code>Program Files</code> - and look at what fires. Expect <code>loader_peb_walk_x64</code> and <code>loader_anti_debug_import_set</code> to hit a handful of legitimate binaries; that is the metadata doing its job, and the fix is to keep them out of the blocking set rather than to delete them.</p>
 
-        <h2>The limits, stated plainly</h2>
+        <h2 id="the-limits-stated-plainly">The limits, stated plainly</h2>
 
         <p>The rules share one blind spot: strings and imports that the loader resolves dynamically are invisible to static YARA. The Pikabot build already resolves part of its API set by hash - the ROR13 and FNV constants that the <code>loaders.yar</code> rules in the repo cover are one way to catch that side of the same chain. A build that encrypts its command lines with a per-sample key will evade the persistence and UAC rules entirely; the import and syscall rules will survive longer, because they describe code the loader needs to run.</p>
 
         <p>The other limit is scope. These twelve describe one loader at one point in time. They are written as a set so that a cluster of hits carries weight; any single one of them, especially the <code>low</code> ones, is a lead rather than a verdict. Every rule's <code>limits</code> field says this in its own words, so the analyst who reads the alert tomorrow gets the same caveat I would give in a message.</p>
 
-        <h2>Steal a workflow, not just the rules</h2>
+        <h2 id="steal-a-workflow-not-just-the-rules">Steal a workflow, not just the rules</h2>
 
         <p>If you take nothing else from this post: pick the anchors that will still be true after a rebuild, write down what each rule misses, and score rules in clusters instead of treating one hit as one alert. The format is in the <a href="https://github.com/avsr-dev/yara-rules">yara-rules</a> repository with the validator; the rules above drop straight into <code>rules/loaders.yar</code> if you want to start from them. The <code>yara-python</code> version is pinned to 4.5.4 and the file compiles clean on it.</p>
       </div>
 
-      <footer class="post-footer">
-        <p>Adrien Vasseur - reverse engineer &amp; malware analyst, Lyon. <a href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a> · <a href="https://infosec.exchange/@avsr">@avsr@infosec.exchange</a></p>
+      <footer class="post-end">
         <p>Rules and validator: <a href="https://github.com/avsr-dev/yara-rules">github.com/avsr-dev/yara-rules</a>. Rules compile on yara-python 4.5.4; positive and negative self-tests were run against synthetic PE samples.</p>
+        <nav class="post-nav" aria-label="More posts">
+          <div><span>Previous post</span><a href="/writing/dumping-a-ror13-import-table-without-running-the-loader.html">Dumping a ROR13 import table without running the loader</a></div>
+          <div><span>Next post</span><a href="/writing/stealc-v3-static-unpacking-the-dll-side.html">StealC v3 notes: statically unpacking the DLL side</a></div>
+        </nav>
       </footer>
     </article>
-
-    <nav class="post-nav" aria-label="More posts">
-      <a href="/writing/dumping-a-ror13-import-table-without-running-the-loader.html">
-        <span class="dir">← Previous</span>
-        <span class="t">Dumping a ROR13 import table without running the loader</span>
-      </a>
-      <a class="next" href="/writing/stealc-v3-static-unpacking-the-dll-side.html">
-        <span class="dir">Next post →</span>
-        <span class="t">StealC v3 notes: statically unpacking the DLL side</span>
-      </a>
-    </nav>
   </main>
 
-  <footer class="site-footer">
-    <div class="wrap footer-inner">
-      <p>Adrien Vasseur - reverse engineer &amp; malware analyst, Lyon.</p>
-      <p><a href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a> · <a href="https://github.com/avsr-dev" rel="me">github.com/avsr-dev</a> · <a href="https://infosec.exchange/@avsr" rel="me">@avsr@infosec.exchange</a> · <a href="/feed.xml">RSS</a></p>
+  <footer class="site-footer" id="contact">
+    <div class="wrap row">
+      <div class="label"><h2>Contact</h2></div>
+      <div class="main">
+        <a class="mail" href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a>
+        <p>Email is best, in English or French.</p>
+        <ul>
+          <li><a href="https://github.com/avsr-dev" rel="me">github.com/avsr-dev</a></li>
+          <li><a href="https://infosec.exchange/@avsr" rel="me">@avsr@infosec.exchange</a></li>
+          <li><a href="https://linkedin.com/in/adrien-vasseur-re" rel="me">LinkedIn</a></li>
+        </ul>
+      </div>
     </div>
   </footer>
 </body>

@@ -6,7 +6,8 @@
   <title>About - Adrien Vasseur</title>
   <meta name="description" content="Adrien Vasseur (avsr) - reverse engineer and malware analyst in Lyon. Background, day-to-day work, toolbox and how to get in touch.">
   <link rel="canonical" href="https://avsr.dev/about.html">
-  <meta name="theme-color" content="#0a0d11">
+  <meta name="theme-color" content="#e8eaed" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#23272e" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="avsr.dev - writing" href="/feed.xml">
   <meta property="og:type" content="profile">
@@ -14,42 +15,43 @@
   <meta property="og:description" content="Independent reverse engineer and malware analyst: Windows loaders, info-stealers, C2 protocols, YARA/Sigma.">
   <meta property="og:url" content="https://avsr.dev/about.html">
   <meta property="og:site_name" content="avsr.dev">
+  <link rel="preload" href="/assets/fonts/plex-sans-var.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/assets/style.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header class="site-header">
-    <div class="wrap header-inner">
-      <a class="brand" href="/">avsr<span>.dev</span></a>
-      <nav aria-label="Primary">
+    <div class="wrap row">
+      <a class="brand" href="/">Adrien Vasseur</a>
+      <nav class="main" aria-label="Primary">
         <a href="/writing/">Writing</a>
         <a href="/about.html" aria-current="page">About</a>
-        <a href="/feed.xml">RSS</a>
         <a href="https://github.com/avsr-dev" rel="me">GitHub</a>
+        <a href="/feed.xml">RSS</a>
       </nav>
     </div>
   </header>
 
   <main id="main" class="wrap">
-    <article class="page">
-      <div class="about-head">
-        <img src="/assets/avatar.svg" width="84" height="84" alt="AV monogram - Adrien Vasseur">
-        <div>
-          <h1>About</h1>
-          <p class="lede">Reverse engineer &amp; malware analyst - Lyon, France.</p>
-        </div>
-      </div>
-
-      <div class="prose">
+    <header class="row page-head">
+      <div class="main">
+        <h1>About</h1>
         <p>I take Windows malware apart for a living: loaders, droppers, info-stealers and RATs. I unpack them statically when the obfuscation allows it, rebuild their C2 protocols, and turn what I find into detection rules and open-source tools that other analysts can use.</p>
+      </div>
+    </header>
 
-        <p>I got here from the software side - three years writing C++ and C# for a document-management publisher, then three years on software protection and licensing R&amp;D. Working on packers and obfuscation from the inside taught me more about how loaders are built than any unpacking tutorial. Since 2020 I have worked independently on malware analysis, threat research and detection engineering.</p>
-
-        <h2>Work</h2>
+    <section class="row" aria-labelledby="work">
+      <div class="label"><h2 id="work">Work</h2></div>
+      <div class="main text">
         <p>Most of my time goes into unpacking commodity loaders and info-stealers, understanding how they resolve APIs and talk to their C2, and writing detection logic for the artifacts they leave behind. I maintain <a href="https://github.com/avsr-dev/pe2yara">pe2yara</a>, <a href="https://github.com/avsr-dev/loaderlens">loaderlens</a>, <a href="https://github.com/avsr-dev/coldpage">coldpage</a> and a small collection of <a href="https://github.com/avsr-dev/yara-rules">YARA rules</a>. Longer notes on particular samples and techniques go to <a href="/writing/">Writing</a>.</p>
+      </div>
+    </section>
 
-        <h2>Background</h2>
-        <ol class="timeline">
+    <section class="row" aria-labelledby="background">
+      <div class="label"><h2 id="background">Background</h2></div>
+      <div class="main text">
+        <p>I got here from the software side - three years writing C++ and C# for a document-management publisher, then three years on software protection and licensing R&amp;D. Working on packers and obfuscation from the inside taught me more about how loaders are built than any unpacking tutorial. Since 2020 I have worked independently on malware analysis, threat research and detection engineering.</p>
+        <ol class="entries jobs">
           <li>
             <time datetime="2020">2020 - now</time>
             <div>
@@ -86,32 +88,47 @@
             </div>
           </li>
         </ol>
-
-        <h2>Toolbox</h2>
-        <ul>
-          <li><strong>Static:</strong> IDA Pro 9 / Hex-Rays, Ghidra, Binary Ninja - RTTI, vtables, hashed imports, exception handling, FLIRT signatures.</li>
-          <li><strong>Dynamic:</strong> x64dbg, WinDbg + TTD, Frida, API Monitor, Procmon, System Informer.</li>
-          <li><strong>Unpacking:</strong> UPX and custom stubs, .NET (dnSpy/ILSpy), Go/Rust binaries, anti-anti-debug with ScyllaHide. On VMProtect/Themida I stop at unpacking and IAT reconstruction - no full devirtualisation.</li>
-          <li><strong>Languages:</strong> C++20, C#, Python (pefile, LIEF, capstone, Unicorn, Qiling), Go, Rust, x86-64 and ARM64 assembly.</li>
-          <li><strong>Detection:</strong> YARA, Sigma, Suricata, CAPA, MITRE ATT&amp;CK, Volatility 3.</li>
-        </ul>
-
-        <h2>Lab</h2>
-        <p>Windows 11 with VMware Workstation (FLARE VM, REMnux), a home Proxmox server on Debian for heavier emulation and encrypted sample storage, plus INetSim, mitmproxy and FakeNet-NG. One Obsidian note per sample; every analysis ends with a README and a YARA rule.</p>
-
-        <h2>Off screen</h2>
-        <p>Bouldering (6b on a good day), black-and-white film photography on a Pentax ME Super, and longer hikes in the Chartreuse than I planned for. Filter coffee, Scandinavian crime fiction, second-hand measuring instruments.</p>
-
-        <h2>Contact</h2>
-        <p>Email is best: <a href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a>. Elsewhere: <a href="https://github.com/avsr-dev" rel="me">github.com/avsr-dev</a>, <a href="https://infosec.exchange/@avsr" rel="me">@avsr@infosec.exchange</a>, <a href="https://linkedin.com/in/adrien-vasseur-re" rel="me">LinkedIn</a>. I write in English here, in French when the thread is French - either is fine.</p>
       </div>
-    </article>
+    </section>
+
+    <section class="row" aria-labelledby="toolbox">
+      <div class="label"><h2 id="toolbox">Toolbox</h2></div>
+      <dl class="main facts">
+        <div><dt>Static</dt><dd>IDA Pro 9 / Hex-Rays, Ghidra, Binary Ninja - RTTI, vtables, hashed imports, exception handling, FLIRT signatures.</dd></div>
+        <div><dt>Dynamic</dt><dd>x64dbg, WinDbg + TTD, Frida, API Monitor, Procmon, System Informer.</dd></div>
+        <div><dt>Unpacking</dt><dd>UPX and custom stubs, .NET (dnSpy/ILSpy), Go/Rust binaries, anti-anti-debug with ScyllaHide. On VMProtect/Themida I stop at unpacking and IAT reconstruction - no full devirtualisation.</dd></div>
+        <div><dt>Languages</dt><dd>C++20, C#, Python (pefile, LIEF, capstone, Unicorn, Qiling), Go, Rust, x86-64 and ARM64 assembly.</dd></div>
+        <div><dt>Detection</dt><dd>YARA, Sigma, Suricata, CAPA, MITRE ATT&amp;CK, Volatility 3.</dd></div>
+      </dl>
+    </section>
+
+    <section class="row" aria-labelledby="lab">
+      <div class="label"><h2 id="lab">Lab</h2></div>
+      <div class="main text">
+        <p>Windows 11 with VMware Workstation (FLARE VM, REMnux), a home Proxmox server on Debian for heavier emulation and encrypted sample storage, plus INetSim, mitmproxy and FakeNet-NG. One Obsidian note per sample; every analysis ends with a README and a YARA rule.</p>
+      </div>
+    </section>
+
+    <section class="row" aria-labelledby="off-screen">
+      <div class="label"><h2 id="off-screen">Off screen</h2></div>
+      <div class="main text">
+        <p>Bouldering (6b on a good day), black-and-white film photography on a Pentax ME Super, and longer hikes in the Chartreuse than I planned for. Filter coffee, Scandinavian crime fiction, second-hand measuring instruments.</p>
+      </div>
+    </section>
   </main>
 
-  <footer class="site-footer">
-    <div class="wrap footer-inner">
-      <p>Adrien Vasseur - reverse engineer &amp; malware analyst, Lyon.</p>
-      <p><a href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a> · <a href="https://github.com/avsr-dev" rel="me">github.com/avsr-dev</a> · <a href="https://infosec.exchange/@avsr" rel="me">@avsr@infosec.exchange</a> · <a href="/feed.xml">RSS</a></p>
+  <footer class="site-footer" id="contact">
+    <div class="wrap row">
+      <div class="label"><h2>Contact</h2></div>
+      <div class="main">
+        <a class="mail" href="mailto:adrien.avsr.dev@gmail.com">adrien.avsr.dev@gmail.com</a>
+        <p>Email is best, in English or French.</p>
+        <ul>
+          <li><a href="https://github.com/avsr-dev" rel="me">github.com/avsr-dev</a></li>
+          <li><a href="https://infosec.exchange/@avsr" rel="me">@avsr@infosec.exchange</a></li>
+          <li><a href="https://linkedin.com/in/adrien-vasseur-re" rel="me">LinkedIn</a></li>
+        </ul>
+      </div>
     </div>
   </footer>
 </body>
